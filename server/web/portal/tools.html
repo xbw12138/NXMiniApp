@@ -268,6 +268,7 @@ td code { white-space: nowrap; }
         <li><b>全屏</b>：主窗口全屏；纯画面满屏请用独立窗口</li>
         <li><b>按需采集</b>：首次连接才打开 <code>grc:d</code>，待机时不影响休眠</li>
         <li><b>唤醒自愈</b>：休眠唤醒后自动重建监听，不需要重启主机</li>
+        <li><b>帧率上限 30fps</b>：<code>grc:d</code> 固定输出 720p30，30fps 是系统录制接口的硬上限；无线链路仍有约 2 倍带宽余量，但无法提升到 60fps</li>
       </ul>
       <div class="warn">只有支持系统录屏（长按截图键）的游戏才有画面；主菜单与设置界面不产生录制输出。建议安装 dvr-patches 解锁全部游戏。</div>
     </section>
@@ -410,7 +411,8 @@ your-project/.trae/skills/swlink-cli/
         <tbody>
           <tr><td>未找到设备 16C0:27DA</td><td>模块未启动 / 充电线 / 被占用：先看 SD 卡有没有 SwLink.log，换数据线，退出 SwLink.app</td></tr>
           <tr><td>claim_interface: Access denied</td><td>SwLink.app 占着 USB，退出后重试</td></tr>
-          <tr><td>文件页报「连接文件通道超时」</td><td>设备端过旧，没有 TCP 12347；升级到 1.2.0 以上</td></tr>
+          <tr><td>文件页报「连接文件通道超时」</td><td>设备端过旧，没有 TCP 12347；升级到 1.2.0 以上（最新 1.4.0）</td></tr>
+          <tr><td>Wi-Fi 串流只有 2~3fps</td><td>1.4.0 前跨线程阻塞发送导致；升级到 1.4.0，实测 30fps、0 丢包</td></tr>
           <tr><td>一直「等待画面」</td><td>停在主菜单或该游戏不支持录制；进入游戏画面等待 10 秒</td></tr>
           <tr><td>锁屏/唤醒后卡死</td><td>旧版监听线程空转；1.1.0 起已修复，唤醒后自动重建监听</td></tr>
           <tr><td>开机后没有 SwLink.log</td><td>固件与 NPDM 不匹配；使用 1.1.0 以上安装包，或按固件版本重编</td></tr>
