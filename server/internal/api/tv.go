@@ -254,11 +254,35 @@ func tvPickLines(urls []string) []string {
 			httpLines = append(httpLines, u)
 		}
 	}
-	picked := append(httpsLines, httpLines...)
+	picked := append(tvStreamFirst(httpsLines), tvStreamFirst(httpLines)...)
 	if len(picked) > 3 {
 		picked = picked[:3]
 	}
 	return picked
+}
+
+// tvStreamFirst 把可直接直播的协议排到前面：自建源里混有短视频 mp4 之类点播文件，
+// 它们能通过测速但不是直播流，排在后面避免占掉 Switch 端的首选线路。
+func tvStreamFirst(urls []string) []string {
+	if len(urls) < 2 {
+		return urls
+	}
+	stream := make([]string, 0, len(urls))
+	other := make([]string, 0, len(urls))
+	for _, u := range urls {
+		lower := strings.ToLower(u)
+		path := lower
+		if idx := strings.IndexAny(lower, "?#"); idx >= 0 {
+			path = lower[:idx]
+		}
+		if strings.HasSuffix(path, ".m3u8") || strings.HasSuffix(path, ".m3u") ||
+			strings.HasSuffix(path, ".flv") {
+			stream = append(stream, u)
+		} else {
+			other = append(other, u)
+		}
+	}
+	return append(stream, other...)
 }
 
 func tvWanted(name string) bool {
