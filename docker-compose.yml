@@ -41,6 +41,29 @@ services:
       timeout: 5s
       retries: 12
 
+  # 自建 IPTV 源（Guovin/iptv-api）：定时采集公开源、测速筛选后输出 M3U / TXT。
+  # server 通过 compose 内网 http://iptv:8000/m3u 取源；对外由 nginx 暴露为 https://ecfun.cc/iptv/
+  iptv:
+    image: guovern/iptv-api:lite
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      # 每天 05:10 重新采集一轮（镜像默认是每天 10:00 与 22:00）
+      UPDATE_CRON: "10 5 * * *"
+    volumes:
+      - ./deploy/iptv/user_config.ini:/iptv-api-lite/config/user_config.ini:ro
+      - ./deploy/iptv/subscribe.txt:/iptv-api-lite/config/subscribe.txt:ro
+      - iptv-data:/iptv-api-lite/output
+    ports:
+      # 只监听本机，由宿主机 nginx 反代
+      - "127.0.0.1:8000:8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
 volumes:
   mysql-data:
   server-data:
+  iptv-data:

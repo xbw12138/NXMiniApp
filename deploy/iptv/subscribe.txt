@@ -1,0 +1,6 @@
+# 订阅源列表，每行一个地址；raw.githubusercontent.com 会自动套用 cdn_url 加速
+https://raw.githubusercontent.com/Guovin/iptv-database/master/result.txt
+https://raw.githubusercontent.com/xzw832/cmys/main/S_CCTV.txt
+https://raw.githubusercontent.com/xzw832/cmys/main/S_weishi.txt
+https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv4.m3u
+https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cn.m3u

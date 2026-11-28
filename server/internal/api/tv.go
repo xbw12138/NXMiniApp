@@ -44,7 +44,9 @@ var tvSatelliteOrder = []string{
 }
 
 // tvM3USources 按顺序尝试，前一个失败自动换下一个。
+// 首选本机自建的 iptv-api（docker compose 服务名 iptv），拿不到再退回公开镜像。
 var tvM3USources = []string{
+	"http://iptv:8000/m3u",
 	"https://cdn.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u",
 	"https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u",
 }
