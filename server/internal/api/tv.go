@@ -188,10 +188,10 @@ func tvParseM3U(body string) []tvChannel {
 			continue
 		}
 		if strings.HasPrefix(line, "#EXTINF") {
-			name = tvAttr(line, "tvg-name")
+			name = tvNormalizeName(tvAttr(line, "tvg-name"))
 			if name == "" {
 				if idx := strings.LastIndex(line, ","); idx >= 0 {
-					name = strings.TrimSpace(line[idx+1:])
+					name = tvNormalizeName(strings.TrimSpace(line[idx+1:]))
 				}
 			}
 			continue
@@ -283,6 +283,20 @@ func tvStreamFirst(urls []string) []string {
 		}
 	}
 	return append(stream, other...)
+}
+
+// tvNormalizeName 统一 CCTV 台名：公开源里 "CCTV1"、"CCTV-1"、"CCTV5+" 混用，
+// 这里统一成有线电视表里的 "CCTV-1" / "CCTV-5+" 形式。
+func tvNormalizeName(name string) string {
+	n := strings.TrimSpace(name)
+	if !strings.HasPrefix(n, "CCTV") {
+		return n
+	}
+	rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(n, "CCTV"), "-"))
+	if rest == "" {
+		return n
+	}
+	return "CCTV-" + rest
 }
 
 func tvWanted(name string) bool {
