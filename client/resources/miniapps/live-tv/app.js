@@ -3,17 +3,22 @@
 // 容器里每个页面是独立的 QuickJS 实例，globalData 不跨页共享，
 // 所以所有状态都以本地存储为准，方法里每次重新读取。
 
+// 自建 IPTV 源：服务器上跑的 Guovin/iptv-api，每天定时采集测速后输出 M3U。
+// 旧的 jsdelivr / gh-proxy 地址降级成镜像，自建源拉不动时自动回退。
+var SELF_HOST_URL = 'https://ecfun.cc/iptv/m3u';
+var SELF_HOST_MIRRORS = [
+  'https://cdn.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u',
+  'https://gcore.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u',
+  'https://gh-proxy.com/https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u'
+];
+
 // 内置源带多个镜像：第一个拉不动就自动换下一个，避免单点 CDN 慢或不通时卡住。
 var DEFAULT_SOURCES = [
   {
     id: 'auto',
-    name: '每日采集源',
-    url: 'https://cdn.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u',
-    mirrors: [
-      'https://gcore.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u',
-      'https://gh-proxy.com/https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u',
-      'https://ghproxy.net/https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u'
-    ],
+    name: '每日采集源（自建）',
+    url: SELF_HOST_URL,
+    mirrors: SELF_HOST_MIRRORS.slice(),
     builtin: true,
     enabled: true
   },
@@ -185,7 +190,25 @@ var MAX_ATTEMPTS = 4;
 App({
   onLaunch() {
     this.ensureSources();
+    this.migrateBuiltinSource();
     this.dropLegacyCache();
+  },
+
+  // 老版本把内置源指向 jsdelivr 的公开结果，已安装的机器存储里还是旧地址。
+  // 这里把内置源迁到自建源，并清掉它的旧缓存，让新源立刻生效。
+  migrateBuiltinSource() {
+    var list = this.getSources();
+    var changed = false;
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (!s || !s.builtin || s.id !== 'auto' || s.url === SELF_HOST_URL) continue;
+      s.url = SELF_HOST_URL;
+      s.name = '每日采集源（自建）';
+      s.mirrors = SELF_HOST_MIRRORS.slice();
+      try { wx.removeStorageSync('ltv_cache_' + s.id); } catch (e) {}
+      changed = true;
+    }
+    if (changed) this.saveSources(list);
   },
 
   // 1.0.2 之前会把合并结果额外存一份 ltv_library（约 190KB）。
