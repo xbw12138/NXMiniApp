@@ -2,6 +2,18 @@
   <section>
     <div class="toolbar">
       <span class="muted">共 {{ items.length }} 份设备日志</span>
+      <div class="chips">
+        <button
+          :class="['chip', { active: appFilter === '' }]"
+          @click="setApp('')"
+        >全部应用</button>
+        <button
+          v-for="app in apps"
+          :key="app"
+          :class="['chip', { active: appFilter === app }]"
+          @click="setApp(app)"
+        >{{ appLabel(app) }}</button>
+      </div>
       <input
         v-model="keyword"
         class="filter-input"
@@ -16,6 +28,7 @@
       <table class="table">
         <thead>
           <tr>
+            <th>应用</th>
             <th>设备</th>
             <th>文件</th>
             <th>大小</th>
@@ -25,6 +38,7 @@
         </thead>
         <tbody>
           <tr v-for="item in filteredItems" :key="item.id">
+            <td><span class="app-badge">{{ appLabel(item.app) }}</span></td>
             <td class="mono">{{ item.device }}</td>
             <td class="mono">{{ item.name }}</td>
             <td>{{ formatBytes(item.size) }}</td>
@@ -36,7 +50,7 @@
             </td>
           </tr>
           <tr v-if="!filteredItems.length">
-            <td colspan="5" class="empty">暂无匹配日志，先在 Switch 上用 Updater 上传一次</td>
+            <td colspan="6" class="empty">暂无匹配日志，先在 Switch 上点「上传日志」</td>
           </tr>
         </tbody>
       </table>
@@ -65,6 +79,18 @@ const viewing = ref(null)
 const content = ref('')
 const truncated = ref(false)
 const keyword = ref('')
+const apps = ref([])
+const appFilter = ref('')
+
+// 后台展示名：服务端只存应用标识，"cloud" 是 AnyCloud 客户端。
+const APP_LABELS = {
+  miniapp: '小程序容器',
+  cloud: 'AnyCloud'
+}
+
+function appLabel(app) {
+  return APP_LABELS[app] || app || '未标注'
+}
 
 const filteredItems = computed(() => {
   const needle = keyword.value.trim().toLowerCase()
@@ -79,11 +105,18 @@ function downloadUrl(item) {
   return `/api/v1/admin/device-logs/content?id=${encodeURIComponent(item.id)}`
 }
 
+async function setApp(app) {
+  appFilter.value = app
+  await reload()
+}
+
 async function reload() {
   error.value = ''
   try {
-    const data = await api.get('/api/v1/admin/device-logs')
+    const query = appFilter.value ? `?app=${encodeURIComponent(appFilter.value)}` : ''
+    const data = await api.get(`/api/v1/admin/device-logs${query}`)
     items.value = data.items || []
+    apps.value = data.apps || []
   } catch (err) {
     error.value = err.message || '加载失败'
   }
@@ -119,6 +152,34 @@ onMounted(reload)
 .filter-input {
   width: 240px;
   margin-left: 12px;
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  margin-left: 16px;
+  flex-wrap: wrap;
+}
+.chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted, #9aa4b2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(13, 220, 120, 0.12);
+}
+.app-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(13, 220, 120, 0.12);
+  color: var(--accent);
+  font-size: 12px;
 }
 .log-modal {
   width: min(900px, 92vw);

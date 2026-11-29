@@ -16,30 +16,38 @@ import (
 type deviceLogFile struct {
 	ID        string `json:"id"`
 	Device    string `json:"device"`
+	App       string `json:"app"`
 	Name      string `json:"name"`
 	Size      int64  `json:"size"`
 	UpdatedAt int64  `json:"updated_at"`
 }
 
-// resolveDeviceLog 把 "device/name" 形式的 id 解析成磁盘路径，拒绝路径穿越。
+// resolveDeviceLog 把 "device/app/name"（或旧版 "device/name"）形式的 id 解析成
+// 磁盘路径，拒绝路径穿越。
 func resolveDeviceLog(root, id string) (string, bool) {
 	parts := strings.Split(strings.Trim(id, "/"), "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+	if len(parts) != 2 && len(parts) != 3 {
 		return "", false
 	}
-	if strings.Contains(parts[0], "..") || strings.Contains(parts[1], "..") {
-		return "", false
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." ||
+			strings.Contains(part, "\\") {
+			return "", false
+		}
 	}
-	return filepath.Join(root, parts[0], parts[1]), true
+	return filepath.Join(append([]string{root}, parts...)...), true
 }
 
 func listDeviceLogs(e *api.Env) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		root := e.Cfg.DeviceLogsDir()
-		// 设备 ID 与文件名都支持筛选，便于从大量真机日志里定位。
+		// 设备 ID、来源应用与文件名都支持筛选，便于从大量真机日志里定位。
 		deviceFilter := strings.TrimSpace(c.Query("device"))
+		appFilter := strings.ToLower(strings.TrimSpace(c.Query("app")))
 		nameFilter := strings.ToLower(strings.TrimSpace(c.Query("q")))
+
 		items := make([]deviceLogFile, 0)
+		apps := make(map[string]struct{})
 		devices, _ := os.ReadDir(root)
 		for _, device := range devices {
 			if !device.IsDir() {
@@ -48,32 +56,62 @@ func listDeviceLogs(e *api.Env) gin.HandlerFunc {
 			if deviceFilter != "" && device.Name() != deviceFilter {
 				continue
 			}
-			files, err := os.ReadDir(filepath.Join(root, device.Name()))
+			devicePath := filepath.Join(root, device.Name())
+			entries, err := os.ReadDir(devicePath)
 			if err != nil {
 				continue
 			}
-			for _, f := range files {
-				if f.IsDir() {
+			for _, entry := range entries {
+				// 新版按 <device>/<app>/ 存放；旧版日志直接放在设备目录下，
+				// 归到小程序容器。
+				app := api.DeviceLogAppMiniapp
+				dir := devicePath
+				files := []os.DirEntry{entry}
+				idPrefix := device.Name()
+				if entry.IsDir() {
+					app = strings.ToLower(entry.Name())
+					dir = filepath.Join(devicePath, entry.Name())
+					sub, err := os.ReadDir(dir)
+					if err != nil {
+						continue
+					}
+					files = sub
+					idPrefix = device.Name() + "/" + entry.Name()
+				}
+				apps[app] = struct{}{}
+				if appFilter != "" && app != appFilter {
 					continue
 				}
-				if nameFilter != "" && !strings.Contains(strings.ToLower(f.Name()), nameFilter) {
-					continue
+				for _, f := range files {
+					if f.IsDir() {
+						continue
+					}
+					if nameFilter != "" &&
+						!strings.Contains(strings.ToLower(f.Name()), nameFilter) {
+						continue
+					}
+					info, err := f.Info()
+					if err != nil {
+						continue
+					}
+					items = append(items, deviceLogFile{
+						ID:        idPrefix + "/" + f.Name(),
+						Device:    device.Name(),
+						App:       app,
+						Name:      f.Name(),
+						Size:      info.Size(),
+						UpdatedAt: info.ModTime().UnixMilli(),
+					})
 				}
-				info, err := f.Info()
-				if err != nil {
-					continue
-				}
-				items = append(items, deviceLogFile{
-					ID:        device.Name() + "/" + f.Name(),
-					Device:    device.Name(),
-					Name:      f.Name(),
-					Size:      info.Size(),
-					UpdatedAt: info.ModTime().UnixMilli(),
-				})
 			}
 		}
 		sort.Slice(items, func(i, j int) bool { return items[i].UpdatedAt > items[j].UpdatedAt })
-		c.JSON(http.StatusOK, gin.H{"items": items})
+		appList := make([]string, 0, len(apps))
+		for app := range apps {
+			appList = append(appList, app)
+		}
+		sort.Strings(appList)
+		c.JSON(http.StatusOK, gin.H{"items": items, "apps": appList})
 	}
 }
 

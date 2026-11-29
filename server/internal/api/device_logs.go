@@ -18,8 +18,15 @@ const maxDeviceLogSize = 8 << 20
 // 设备 ID 只允许十六进制/连字符，避免路径穿越。
 var deviceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
 
-// UploadDeviceLog 接收 Switch 端 Updater 上传的容器日志。
-// multipart: file=<日志文件>，可选 version=（容器版本），设备标识取 X-Device-Id。
+// 上报来源应用：日志按 <device>/<app>/ 分目录存放，后台可按应用筛选。
+// 未带 app 的旧客户端（容器 Updater）统一归到小程序容器这一应用。
+const DeviceLogAppMiniapp = "miniapp"
+
+var deviceLogAppPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,23}$`)
+
+// UploadDeviceLog 接收 Switch 端上传的日志。
+// multipart: file=<日志文件>，可选 version=（应用版本）与 app=（来源应用），
+// 设备标识取 X-Device-Id。
 func (e *Env) UploadDeviceLog(c *gin.Context) {
 	deviceID := strings.TrimSpace(c.GetHeader("X-Device-Id"))
 	if !deviceIDPattern.MatchString(deviceID) {
@@ -43,7 +50,15 @@ func (e *Env) UploadDeviceLog(c *gin.Context) {
 		version = "unknown"
 	}
 
-	dir := filepath.Join(e.Cfg.DeviceLogsDir(), deviceID)
+	app := strings.ToLower(strings.TrimSpace(c.PostForm("app")))
+	if app == "" {
+		app = strings.ToLower(strings.TrimSpace(c.GetHeader("X-App-Id")))
+	}
+	if !deviceLogAppPattern.MatchString(app) {
+		app = DeviceLogAppMiniapp
+	}
+
+	dir := filepath.Join(e.Cfg.DeviceLogsDir(), deviceID, app)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		Abort(c, http.StatusInternalServerError, "日志目录创建失败")
 		return
@@ -57,7 +72,8 @@ func (e *Env) UploadDeviceLog(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"ok":       true,
-		"id":       deviceID + "/" + name,
+		"id":       deviceID + "/" + app + "/" + name,
+		"app":      app,
 		"size":     file.Size,
 		"received": NowMS(),
 	})
