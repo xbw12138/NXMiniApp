@@ -1,7 +1,7 @@
 <template>
   <section>
     <div class="toolbar">
-      <span class="muted">共 {{ items.length }} 份设备日志</span>
+      <span class="muted">共 {{ total }} 份设备日志</span>
       <div class="chips">
         <button
           :class="['chip', { active: appFilter === '' }]"
@@ -20,7 +20,7 @@
         placeholder="按设备或文件名筛选"
       />
       <span class="spacer"></span>
-      <button class="btn" @click="reload">刷新</button>
+      <button class="btn" @click="reload(false)">刷新</button>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
 
@@ -37,7 +37,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in filteredItems" :key="item.id">
+          <tr v-for="item in items" :key="item.id">
             <td><span class="app-badge">{{ appLabel(item.app) }}</span></td>
             <td class="mono">{{ item.device }}</td>
             <td class="mono">{{ item.name }}</td>
@@ -49,11 +49,16 @@
               <button class="btn small danger" @click="remove(item)">删除</button>
             </td>
           </tr>
-          <tr v-if="!filteredItems.length">
+          <tr v-if="!items.length">
             <td colspan="6" class="empty">暂无匹配日志，先在 Switch 上点「上传日志」</td>
           </tr>
         </tbody>
       </table>
+      <div class="pager">
+        <span class="muted">第 {{ page }} / {{ pageCount }} 页</span>
+        <button class="btn small" :disabled="page <= 1" @click="go(page - 1)">上一页</button>
+        <button class="btn small" :disabled="page >= pageCount" @click="go(page + 1)">下一页</button>
+      </div>
     </div>
 
     <div v-if="viewing" class="modal-mask" @click.self="viewing = null">
@@ -70,10 +75,14 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, formatBytes, formatTime } from '../api'
 
+const PAGE_SIZE = 20
+
 const items = ref([])
+const total = ref(0)
+const page = ref(1)
 const error = ref('')
 const viewing = ref(null)
 const content = ref('')
@@ -81,6 +90,7 @@ const truncated = ref(false)
 const keyword = ref('')
 const apps = ref([])
 const appFilter = ref('')
+let searchTimer = null
 
 // 后台展示名：服务端只存应用标识，"cloud" 是 AnyCloud 客户端。
 const APP_LABELS = {
@@ -92,14 +102,7 @@ function appLabel(app) {
   return APP_LABELS[app] || app || '未标注'
 }
 
-const filteredItems = computed(() => {
-  const needle = keyword.value.trim().toLowerCase()
-  if (!needle) return items.value
-  return items.value.filter(
-    (item) =>
-      item.device.toLowerCase().includes(needle) || item.name.toLowerCase().includes(needle)
-  )
-})
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 
 function downloadUrl(item) {
   return `/api/v1/admin/device-logs/content?id=${encodeURIComponent(item.id)}`
@@ -107,16 +110,42 @@ function downloadUrl(item) {
 
 async function setApp(app) {
   appFilter.value = app
-  await reload()
+  page.value = 1
+  await reload(false)
 }
 
-async function reload() {
+function go(next) {
+  page.value = Math.min(Math.max(1, next), pageCount.value)
+  reload(false)
+}
+
+// 关键字筛选放在服务端，翻页时才不会漏掉其他页的记录。
+watch(keyword, () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    page.value = 1
+    reload(false)
+  }, 300)
+})
+
+async function reload(resetPage = true) {
+  if (resetPage) page.value = 1
   error.value = ''
+  const params = new URLSearchParams()
+  if (appFilter.value) params.set('app', appFilter.value)
+  if (keyword.value.trim()) params.set('q', keyword.value.trim())
+  params.set('page', String(page.value))
+  params.set('page_size', String(PAGE_SIZE))
   try {
-    const query = appFilter.value ? `?app=${encodeURIComponent(appFilter.value)}` : ''
-    const data = await api.get(`/api/v1/admin/device-logs${query}`)
+    const data = await api.get(`/api/v1/admin/device-logs?${params.toString()}`)
     items.value = data.items || []
     apps.value = data.apps || []
+    total.value = Number(data.total) || 0
+    // 删除最后一页的最后一项后回退一页
+    if (page.value > pageCount.value) {
+      page.value = pageCount.value
+      return reload(false)
+    }
   } catch (err) {
     error.value = err.message || '加载失败'
   }
@@ -139,13 +168,16 @@ async function remove(item) {
   if (!window.confirm(`删除 ${item.device} / ${item.name}？`)) return
   try {
     await api.del(`/api/v1/admin/device-logs?id=${encodeURIComponent(item.id)}`)
-    await reload()
+    await reload(false)
   } catch (err) {
     error.value = err.message || '删除失败'
   }
 }
 
-onMounted(reload)
+onMounted(() => reload(false))
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+})
 </script>
 
 <style scoped>
@@ -180,6 +212,13 @@ onMounted(reload)
   background: rgba(13, 220, 120, 0.12);
   color: var(--accent);
   font-size: 12px;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
 }
 .log-modal {
   width: min(900px, 92vw);

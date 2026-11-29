@@ -172,3 +172,31 @@ type Setting struct {
 }
 
 func (Setting) TableName() string { return "settings" }
+
+// Announcement 是客户端启动时展示的公告。客户端本地记录已展示过的最后 ID，
+// 同一条公告在每台设备上只弹一次。
+type Announcement struct {
+	ID        uint   `gorm:"primaryKey;autoIncrement"`
+	App       string `gorm:"size:32;not null;default:'cloud';index"`
+	Title     string `gorm:"size:255;not null;default:''"`
+	Body      string `gorm:"type:text;not null"`
+	Published bool   `gorm:"not null;default:true"`
+	CreatedAt int64  `gorm:"not null;autoCreateTime:false"`
+	UpdatedAt int64  `gorm:"not null;autoUpdateTime:false"`
+}
+
+func (Announcement) TableName() string { return "announcements" }
+
+// VisitEvent 是客户端上报的一次使用事件：
+// open 为启动（用于 PV / UV），page 为切换页面（用于页面 PV）。
+type VisitEvent struct {
+	ID        uint64 `gorm:"primaryKey;autoIncrement"`
+	App       string `gorm:"size:32;not null;default:'cloud';index"`
+	DeviceID  string `gorm:"size:64;not null;index"`
+	Event     string `gorm:"size:16;not null;default:'open'"`
+	Page      string `gorm:"size:64;not null;default:''"`
+	Version   string `gorm:"size:64;not null;default:''"`
+	CreatedAt int64  `gorm:"not null;autoCreateTime:false;index"`
+}
+
+func (VisitEvent) TableName() string { return "visit_events" }

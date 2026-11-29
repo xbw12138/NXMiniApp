@@ -66,6 +66,13 @@ func Register(r *gin.Engine, e *api.Env) {
 	auth.GET("/device-logs", listDeviceLogs(e))
 	auth.GET("/device-logs/content", getDeviceLog(e))
 	auth.DELETE("/device-logs", deleteDeviceLog(e))
+	// 客户端使用统计与启动公告。
+	auth.GET("/analytics", getAnalytics(e))
+	auth.GET("/announcements", listAnnouncements(e))
+	auth.POST("/announcements", createAnnouncement(e))
+	auth.PUT("/announcements/:id", updateAnnouncement(e))
+	auth.PATCH("/announcements/:id/flags", patchAnnouncementFlags(e))
+	auth.DELETE("/announcements/:id", deleteAnnouncement(e))
 	auth.GET("/content", listContent(e))
 	auth.POST("/content", createContent(e))
 	auth.PUT("/content/:id", updateContent(e))

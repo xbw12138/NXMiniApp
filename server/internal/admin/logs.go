@@ -45,6 +45,11 @@ func listDeviceLogs(e *api.Env) gin.HandlerFunc {
 		deviceFilter := strings.TrimSpace(c.Query("device"))
 		appFilter := strings.ToLower(strings.TrimSpace(c.Query("app")))
 		nameFilter := strings.ToLower(strings.TrimSpace(c.Query("q")))
+		page := api.PositiveInt(c.Query("page"), 1)
+		pageSize := api.PositiveInt(c.Query("page_size"), 20)
+		if pageSize > 100 {
+			pageSize = 100
+		}
 
 		items := make([]deviceLogFile, 0)
 		apps := make(map[string]struct{})
@@ -87,7 +92,8 @@ func listDeviceLogs(e *api.Env) gin.HandlerFunc {
 						continue
 					}
 					if nameFilter != "" &&
-						!strings.Contains(strings.ToLower(f.Name()), nameFilter) {
+						!strings.Contains(strings.ToLower(f.Name()), nameFilter) &&
+						!strings.Contains(strings.ToLower(device.Name()), nameFilter) {
 						continue
 					}
 					info, err := f.Info()
@@ -106,12 +112,27 @@ func listDeviceLogs(e *api.Env) gin.HandlerFunc {
 			}
 		}
 		sort.Slice(items, func(i, j int) bool { return items[i].UpdatedAt > items[j].UpdatedAt })
+		total := len(items)
+		start := (page - 1) * pageSize
+		if start > total {
+			start = total
+		}
+		end := start + pageSize
+		if end > total {
+			end = total
+		}
 		appList := make([]string, 0, len(apps))
 		for app := range apps {
 			appList = append(appList, app)
 		}
 		sort.Strings(appList)
-		c.JSON(http.StatusOK, gin.H{"items": items, "apps": appList})
+		c.JSON(http.StatusOK, gin.H{
+			"items":     items[start:end],
+			"apps":      appList,
+			"total":     total,
+			"page":      page,
+			"page_size": pageSize,
+		})
 	}
 }
 

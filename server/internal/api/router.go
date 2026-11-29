@@ -95,6 +95,9 @@ func NewRouter(cfg config.Config, db *gorm.DB) (*gin.Engine, *Env) {
 	v1.GET("/container/releases/:id/download", e.DownloadContainerRelease)
 	// 真机 Updater 上传容器日志（按 X-Device-Id 分目录存放）。
 	v1.POST("/device/logs", e.UploadDeviceLog)
+	// 客户端使用统计与启动公告。
+	v1.POST("/analytics/visit", e.ReportVisit)
+	v1.GET("/announcement", e.LatestAnnouncement)
 
 	// 上传者（开发者）自助维护接口：Bearer dev_key 或 HttpOnly Cookie。
 	dev := v1.Group("/dev")
