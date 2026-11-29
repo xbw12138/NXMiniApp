@@ -25,6 +25,8 @@ func servePortal(c *gin.Context, name string) {
 		Abort(c, http.StatusNotFound, "Not Found")
 		return
 	}
+	// Portal pages are small HTML shells; revalidate so a deploy is visible.
+	c.Header("Cache-Control", "no-cache")
 	http.ServeContent(c.Writer, c.Request, name, time.Time{}, bytes.NewReader(data))
 }
 
@@ -63,6 +65,14 @@ func registerSPA(r *gin.Engine) {
 		if err != nil {
 			c.String(http.StatusServiceUnavailable, "admin ui not built")
 			return
+		}
+		// Vite hashes asset names, so those never change; index.html must be
+		// revalidated or a new deploy keeps showing the previous admin UI
+		// until the browser cache expires.
+		if strings.HasPrefix(name, "assets/") {
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			c.Header("Cache-Control", "no-cache")
 		}
 		http.ServeContent(c.Writer, c.Request, name, time.Time{}, bytes.NewReader(data))
 	})
