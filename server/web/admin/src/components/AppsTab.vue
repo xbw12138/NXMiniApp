@@ -59,7 +59,10 @@
                 <span></span>
               </label>
             </td>
-            <td><button class="btn small" @click="openDetail(app)">管理</button></td>
+            <td>
+              <button class="btn small" @click="openStats(app)">数据概览</button>
+              <button class="btn small" @click="openDetail(app)">管理</button>
+            </td>
           </tr>
           <tr v-if="!items.length">
             <td colspan="9" class="empty">暂无数据</td>
@@ -231,6 +234,58 @@
         </div>
       </div>
     </div>
+    <div v-if="statsApp" class="modal-mask" @click.self="closeStats">
+      <div class="modal card stats-modal">
+        <h2>{{ statsApp.title }} · 数据概览</h2>
+        <p class="muted">客户端上报的启动 PV / 独立设备 UV，最近 14 天</p>
+        <p v-if="statsError" class="error">{{ statsError }}</p>
+        <p v-if="statsLoading" class="muted">加载中…</p>
+        <template v-else-if="statsData">
+          <div class="cards">
+            <div class="card stat">
+              <span class="stat-value">{{ statsData.totals.opens }}</span>
+              <span class="stat-label">累计启动 (PV)</span>
+            </div>
+            <div class="card stat">
+              <span class="stat-value">{{ statsData.totals.uv }}</span>
+              <span class="stat-label">累计独立设备 (UV)</span>
+            </div>
+            <div class="card stat">
+              <span class="stat-value">{{ statsToday.opens }}</span>
+              <span class="stat-label">今日启动</span>
+            </div>
+            <div class="card stat">
+              <span class="stat-value">{{ statsToday.uv }}</span>
+              <span class="stat-label">今日独立设备</span>
+            </div>
+          </div>
+          <table class="table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>启动 (PV)</th>
+                <th>页面浏览</th>
+                <th>独立设备 (UV)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="day in statsDays" :key="day.date">
+                <td class="mono">{{ day.date }}</td>
+                <td>{{ day.opens }}</td>
+                <td>{{ day.views }}</td>
+                <td>{{ day.uv }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="!statsData.totals.opens && !statsData.totals.uv" class="muted">
+            该应用还没有上报数据：只有集成了使用统计上报的客户端才会出现在这里。
+          </p>
+        </template>
+        <div class="actions">
+          <button class="btn ghost" @click="closeStats">关闭</button>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -261,6 +316,41 @@ const shotInput = ref(null)
 const versionFileInput = ref(null)
 const versionForm = ref({ version: '', changelog: '', file: null })
 const uploadingVersion = ref(false)
+
+const statsApp = ref(null)
+const statsData = ref(null)
+const statsError = ref('')
+const statsLoading = ref(false)
+const statsToday = computed(() => {
+  const days = statsData.value && statsData.value.days
+  if (!days || !days.length) return { opens: 0, views: 0, uv: 0 }
+  return days[days.length - 1]
+})
+const statsDays = computed(() => {
+  const days = statsData.value && statsData.value.days
+  return days ? [...days].reverse() : []
+})
+
+async function openStats(app) {
+  statsApp.value = app
+  statsData.value = null
+  statsError.value = ''
+  statsLoading.value = true
+  try {
+    statsData.value = await api.get(
+      `/api/v1/admin/analytics?app=${encodeURIComponent(app.id)}&days=14`
+    )
+  } catch (err) {
+    statsError.value = err.message || '加载失败'
+  } finally {
+    statsLoading.value = false
+  }
+}
+
+function closeStats() {
+  statsApp.value = null
+  statsData.value = null
+}
 
 function sourceLabel(source) {
   if (source === 'container') return '容器版本'
@@ -489,3 +579,9 @@ async function removeApp() {
 
 onMounted(() => reload(1))
 </script>
+
+<style scoped>
+.stats-modal {
+  width: min(760px, 92vw);
+}
+</style>
