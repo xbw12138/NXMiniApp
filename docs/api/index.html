@@ -177,8 +177,9 @@ requestAnimationFrame(loop);</code></pre>
     <h2 id="hardware">Switch 硬件（wx.nx）</h2>
     <p>
       <code>wx.nx</code> 只在本机型容器上有意义：桌面构建返回
-      <code>{ supported: false }</code>，用于页面布局预览。红外、NFC 都依赖右 Joy-Con，
-      红外相机需要把右 Joy-Con 从本体上拆下来才能取到画面（插在本体上镜头被遮挡）。
+      <code>{ supported: false }</code>，用于页面布局预览。红外、NFC 都依赖右 Joy-Con。
+      红外的限制来自系统授权而不是硬件：掌机模式（右柄插在本体上）和无线模式都会尝试连接，
+      但 homebrew 进程取不到画面，原因见下方说明。
     </p>
     <table>
       <thead><tr><th>接口</th><th>参数</th><th>说明</th></tr></thead>
@@ -199,10 +200,13 @@ requestAnimationFrame(loop);</code></pre>
       </tbody>
     </table>
     <div class="warn">
-      红外要求原装右手柄且相机可用：右柄必须从滑轨拆下、保持无线连接。若界面或
-      <code>wx.nx.ir.state().error</code> 出现 <code>0x000140cd</code>，表示处理器已启动但相机一帧都没返回，
-      通常是第三方/维修过的右手柄（没有红外相机）或相机排线松动；此时按不可用处理，容器会自动停止红外会话，
-      不会影响系统稳定。
+      红外在 homebrew 环境下取不到画面，原因是系统授权，不是硬件或手柄型号。处理器可以正常启动
+      （<code>state()</code> 里 <code>running</code> 为 <code>true</code>），但第一次取帧时系统的 irs 服务会返回
+      <code>0xF0CD</code>（<code>MAKERESULT(205, 120)</code>）：这个码 libnx 内部不会生成，说明请求确实发到了
+      系统侧并被按进程权限拒绝。官方应用能读红外是因为其 NPDM 声明了该权限，NRO 没有，无法从代码绕过。<br>
+      若 <code>state().error</code> 显示 <code>0x000140CD</code>（<code>MAKERESULT(205, 160)</code>），
+      则是 libnx 本地的前台检查未通过、请求还没发到系统；容器已把掌机模式的
+      <code>HidNpadIdType_Handheld</code> 加入候选，正常情况下不会再出现这个码。
     </div>
 <pre><code>// 体感 + 红外画面
 function loop() {

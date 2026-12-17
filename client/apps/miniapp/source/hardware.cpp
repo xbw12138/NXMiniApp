@@ -58,6 +58,8 @@ struct HardwareManager::Impl {
     int irWidth = 0;
     int irHeight = 0;
     std::uint64_t irVersion = 0;
+    /// 上一帧的 sampling_number：相机不一定每 32ms 都出新帧，靠它跳过重复帧。
+    std::uint64_t irLastSampling = 0;
 
     double lastTick = 0.0;
     double rumbleRemainingMs = 0.0;
@@ -461,7 +463,7 @@ bool HardwareManager::Impl::startIr(const std::string& mode) {
         return false;
     }
 
-    // 只探测真正连着的无线右手柄，避免向 hid 逐个请求不存在的手柄。
+    // 只探测真正连着的右手柄，避免向 hid 逐个请求不存在的手柄。
     std::vector<HidNpadIdType> candidates;
     for (u32 i = 0; i < 8; ++i) {
         const HidNpadIdType id = static_cast<HidNpadIdType>(i);
@@ -470,6 +472,11 @@ bool HardwareManager::Impl::startIr(const std::string& mode) {
             candidates.push_back(id);
         }
     }
+    // 掌机模式：右手柄插在主机上，红外窗口仍然朝外。HidNpadIdType_Handheld
+    // (0x20) 不在上面 0..7 的循环里，必须单独补上；irs 取不到它的 handle 时
+    // 下面的探测会跳过，不影响 TV 模式。这里不加 style 判断：部分 libnx 版本
+    // 只在 No1 上报告 handheld style，条件判断反而会漏。
+    candidates.push_back(HidNpadIdType_Handheld);
     if (candidates.empty()) {
         irError = "no wireless right Joy-Con (detach it from the console)";
         debugLine("miniapp ir: no right Joy-Con candidate");
@@ -526,10 +533,13 @@ bool HardwareManager::Impl::startIr(const std::string& mode) {
     stopMotion();
     debugLine("miniapp ir: sixaxis stopped");
     {
-        char buffer[96];
-        std::snprintf(buffer, sizeof(buffer), "miniapp ir: applet type=%d aruid=0x%llx",
+        const AppletFocusState focus = appletGetFocusState();
+        char buffer[128];
+        std::snprintf(buffer, sizeof(buffer),
+                      "miniapp ir: applet type=%d aruid=0x%llx focus=%d",
                       static_cast<int>(appletGetAppletType()),
-                      static_cast<unsigned long long>(appletGetAppletResourceUserId()));
+                      static_cast<unsigned long long>(appletGetAppletResourceUserId()),
+                      static_cast<int>(focus));
         debugLine(buffer);
     }
 
@@ -607,6 +617,7 @@ bool HardwareManager::Impl::startIr(const std::string& mode) {
     irFirstPoll = true;
     irFailCount = 0;
     irWarmupUntil = -1.0;
+    irLastSampling = 0;
 
     JsonValue state = JsonValue::object();
     state.setMember("supported", JsonValue::boolean(true));
@@ -657,6 +668,11 @@ void HardwareManager::Impl::pollIr(double nowMs) {
             debugLine("miniapp ir: get-state begin");
         }
         // out 缓冲长度必须与格式的图像字节数一致；传输内存本身按页对齐会大一点。
+        //
+        // 这里只能用 libnx 的封装。绕过它的 aruid 前台检查（用
+        // irsGetServiceSession() 手发 cmd 309）确实能把请求送到服务端，但服务端
+        // 会回 0xF0CD（MAKERESULT(205,120)，libnx 里没有这个码，说明是系统回的），
+        // 换缓冲大小无效。sysmodule 按进程授权拒绝，homebrew 拿不到 IR 权限。
         const Result rc =
             irsGetImageTransferProcessorState(irHandle, irGray.data(), kIrImageBytes, &state);
         if (R_FAILED(rc)) {
@@ -680,6 +696,11 @@ void HardwareManager::Impl::pollIr(double nowMs) {
             return;
         }
         irFailCount = 0;
+
+        // 同一帧不重复转换：轮询是 32ms，相机的出帧节奏并不相同，
+        // 重复转换会让 frameVersion 虚增，小程序每轮都以为有新画面。
+        if (irVersion > 0 && state.sampling_number == irLastSampling) return;
+        irLastSampling = state.sampling_number;
 
         std::uint8_t maxValue = 0;
         for (size_t i = 0; i < kIrImageBytes; ++i) maxValue = std::max(maxValue, irGray[i]);

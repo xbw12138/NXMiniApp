@@ -8,7 +8,9 @@
 #include <mpv/client.h>
 #endif
 
+#include <borealis/core/application.hpp>
 #include <borealis/core/logger.hpp>
+#include <borealis/core/platform.hpp>
 
 namespace nxkit {
 
@@ -29,7 +31,41 @@ MPVCore& VideoView::mpv() {
 
 VideoView::~VideoView() {
 #ifdef NXKIT_WITH_MPV
+    holdAwake(false);
     unregisterMpvEvent();
+#endif
+}
+
+void VideoView::holdAwake(bool hold) {
+#ifdef NXKIT_WITH_MPV
+    if (awakeHeld == hold) return;
+    awakeHeld = hold;
+    if (auto* platform = brls::Application::getPlatform()) {
+        platform->disableScreenDimming(hold, "video playback", "nxminiapp");
+    }
+#else
+    (void)hold;
+#endif
+}
+
+bool VideoView::retryWithCopyBack() {
+#if defined(NXKIT_WITH_MPV) && defined(__SWITCH__)
+    auto& core = MPVCore::instance();
+    // 用户显式选了软解，或者已经在 copy-back 上，都不该再重开。
+    if (MPVCore::PLAYER_HWDEC_METHOD == "no" ||
+        MPVCore::PLAYER_HWDEC_METHOD == "nvtegra-copy")
+        return false;
+    const std::string current = core.getString("hwdec-current");
+    if (!current.empty() && current != "no") return false;
+    brls::Logger::warning(
+        "VideoView: hwdec '{}' fell back to software, retry copy-back",
+        MPVCore::PLAYER_HWDEC_METHOD);
+    MPVCore::PLAYER_HWDEC_METHOD = "nvtegra-copy";
+    core.command_async("set", "hwdec", "nvtegra-copy");
+    core.setUrl(currentUrl, currentExtra, "replace");
+    return true;
+#else
+    return false;
 #endif
 }
 
@@ -38,6 +74,8 @@ void VideoView::setUrl(const std::string& url, const std::string& headers,
     currentUrl = url;
 #ifdef NXKIT_WITH_MPV
     if (url.empty()) return;
+    currentExtra = extra;
+    triedCopyBack = false;
     state = VideoState{};
     state.loading = true;
     state.waiting = true;
@@ -57,6 +95,8 @@ void VideoView::setUrl(const std::string& url, const std::string& headers,
     }
     core.setHttpHeaders(headers);
     core.setUrl(url, extra, "replace");
+    // 起播就压住息屏：小程序里的视频经常放着放着就没人按手柄了。
+    holdAwake(true);
 #else
     (void)url;
     (void)headers;
@@ -105,6 +145,7 @@ void VideoView::stop() {
     // 未初始化过 MPV 时不要在这里触发初始化：退出流程也会调 stop()，
     // 为了停止一个从没播放过的视频而去初始化 mpv 会白吃一大块内存。
     if (registered) mpv().stop();
+    holdAwake(false);
 #endif
     state.ended = false;
     state.playing = false;
@@ -226,6 +267,15 @@ void VideoView::registerMpvEvent() {
                         mpv.command_async("sub-add", subtitle, "select");
                     }
                     pendingSubtitles.clear();
+                    // 直出解码器被系统拒绝时 mpv 不会报错，只是悄悄用 CPU 解；
+                    // 这里读到软解就改用 copy-back 重开，避免 4K 卡死。
+                    if (!triedCopyBack && MPVCore::HARDWARE_DEC &&
+                        retryWithCopyBack()) {
+                        triedCopyBack = true;
+                        state.metadataLoaded = false;
+                        state.loading = true;
+                        state.waiting = true;
+                    }
                     break;
                 case MpvEventEnum::MPV_RESUME:
                     state.playing = true;
@@ -295,6 +345,8 @@ void VideoView::registerMpvEvent() {
                                       (reason ? reason : "unknown") + "]";
                     state.playing = false;
                     state.loading = false;
+                    // 播放失败就放掉常亮，别让一个报错页面把屏幕一直点着。
+                    holdAwake(false);
                     brls::Logger::error("VideoView: playback failed: {} [mpv {}: {}]",
                                         detail, code, reason ? reason : "unknown");
                     break;

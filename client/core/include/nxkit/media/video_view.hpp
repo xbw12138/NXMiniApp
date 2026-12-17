@@ -113,6 +113,19 @@ public:
 private:
     void fireState();
 
+    /// 直出解码器被拒时 mpv 会静默退回软解，4K 会卡到没法看。这里改用
+    /// copy-back（同一颗硬件解码器加一次帧拷贝）重开一次；只在一次播放里
+    /// 重试一次，成功后的选择在本次运行内保留。
+    bool retryWithCopyBack();
+
+    /// 播放期间禁止息屏，停止/结束/析构时放开。
+    void holdAwake(bool hold);
+
+    bool awakeHeld = false;
+    bool triedCopyBack = false;
+    /// 重开流时要原样带上的 per-file mpv 选项。
+    std::string currentExtra;
+
 #ifdef NXKIT_WITH_MPV
     void registerMpvEvent();
     void unregisterMpvEvent();

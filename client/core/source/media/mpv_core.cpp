@@ -153,11 +153,23 @@ void MPVCore::init() {
     mpv_set_option_string(mpv, "idle", "yes");
     mpv_set_option_string(mpv, "loop-file", "no");
     mpv_set_option_string(mpv, "osd-level", "0");
+    // mpv 自带的 Lua 脚本（osc / stats / console）会创建 osd-overlay，也就是
+    // 一个 libass 渲染器；小程序里 video 反复起播、失败重试时，它和解码器初始化
+    // 抢在同一时刻初始化过 ass_renderer，曾直接把进程打崩。这里全部关掉，
+    // OSD 由容器自己画。
+    mpv_set_option_string(mpv, "osc", "no");
+    mpv_set_option_string(mpv, "osd-bar", "no");
+    mpv_set_option_string(mpv, "load-scripts", "no");
+    mpv_set_option_string(mpv, "load-stats-overlay", "no");
+    mpv_set_option_string(mpv, "load-osd-console", "no");
     mpv_set_option_string(mpv, "video-timing-offset", "0");  // 60fps
     mpv_set_option_string(mpv, "keep-open", "yes");
     mpv_set_option_string(mpv, "hr-seek", "yes");
     mpv_set_option_string(mpv, "reset-on-next-file", "speed,pause");
     mpv_set_option_string(mpv, "vo", "libmpv");
+    // 解码或渲染跟不上时直接丢帧，而不是把时间轴拉长：后者在 4K 上表现为
+    // 整段播放变慢、音画越走越远。
+    mpv_set_option_string(mpv, "framedrop", "vo");
 
     if (MPVCore::LOW_QUALITY) {
         brls::Logger::info("lavc: skip loop filter and set fast decode");
