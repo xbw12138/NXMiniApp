@@ -16,6 +16,13 @@
 #include <nxkit/media/audio_player.hpp>
 #include <nxkit/media/video_view.hpp>
 
+#ifdef __SWITCH__
+extern "C" {
+#include <switch.h>
+#include <switch/services/psm.h>
+}
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -467,6 +474,152 @@ unsigned char* decodeToRgba(const std::string& bytes, int& width, int& height) {
     return small;
 }
 
+// ---------------------------------------------------------------------------
+// wx.createAnimation 导出的动画描述：按 step 顺序插值。
+// ---------------------------------------------------------------------------
+struct AnimSnapshot {
+    float opacity = 1.0f;
+    float tx = 0.0f;
+    float ty = 0.0f;
+    float sx = 1.0f;
+    float sy = 1.0f;
+    float rotate = 0.0f;
+    bool hasOpacity = false;
+    bool hasTranslate = false;
+    bool hasScale = false;
+    bool hasRotate = false;
+};
+
+struct AnimationResult {
+    AnimSnapshot state;
+    bool running = false;
+    bool valid = false;
+};
+
+double animationEasing(const std::string& fn, double t) {
+    t = std::max(0.0, std::min(1.0, t));
+    if (fn == "ease-in") return t * t;
+    if (fn == "ease-out") return 1.0 - (1.0 - t) * (1.0 - t);
+    if (fn == "ease-in-out" || fn == "ease") {
+        return t < 0.5 ? 2.0 * t * t : 1.0 - std::pow(-2.0 * t + 2.0, 2.0) / 2.0;
+    }
+    return t;
+}
+
+void applyAnimateTarget(AnimSnapshot& state, const std::string& type,
+                        const std::vector<JsonValue>& args) {
+    auto num = [&](size_t index, double fallback) {
+        if (index >= args.size() || !args[index].isNumber()) return fallback;
+        return args[index].asNumber();
+    };
+    if (type == "opacity") {
+        state.opacity = static_cast<float>(std::max(0.0, std::min(1.0, num(0, 1.0))));
+        state.hasOpacity = true;
+    } else if (type == "translate") {
+        state.tx = static_cast<float>(num(0, 0.0));
+        state.ty = static_cast<float>(num(1, 0.0));
+        state.hasTranslate = true;
+    } else if (type == "translateX") {
+        state.tx = static_cast<float>(num(0, 0.0));
+        state.hasTranslate = true;
+    } else if (type == "translateY") {
+        state.ty = static_cast<float>(num(0, 0.0));
+        state.hasTranslate = true;
+    } else if (type == "scale") {
+        const double x = num(0, 1.0);
+        const double y = args.size() > 1 ? num(1, x) : x;
+        state.sx = static_cast<float>(x);
+        state.sy = static_cast<float>(y);
+        state.hasScale = true;
+    } else if (type == "scaleX") {
+        state.sx = static_cast<float>(num(0, 1.0));
+        state.hasScale = true;
+    } else if (type == "scaleY") {
+        state.sy = static_cast<float>(num(0, 1.0));
+        state.hasScale = true;
+    } else if (type == "rotate" || type == "rotateZ") {
+        state.rotate = static_cast<float>(num(0, 0.0));
+        state.hasRotate = true;
+    }
+}
+
+AnimationResult evaluateAnimationText(const std::string& text, double elapsedMs) {
+    AnimationResult result;
+    if (text.empty()) return result;
+    JsonValue root = parseJson(text);
+    if (!root.isObject()) return result;
+    const JsonValue* actions = root.find("actions");
+    if (!actions || !actions->isArray()) return result;
+    result.valid = true;
+    double cursor = 0.0;
+    for (const auto& action : actions->asArray()) {
+        if (!action.isObject()) continue;
+        double duration = 0.0;
+        double delay = 0.0;
+        std::string timing = "linear";
+        if (const JsonValue* option = action.find("option")) {
+            if (option->isObject()) {
+                if (const JsonValue* transition = option->find("transition")) {
+                    if (transition->isObject()) {
+                        if (const JsonValue* v = transition->find("duration")) {
+                            if (v->isNumber()) duration = v->asNumber();
+                        }
+                        if (const JsonValue* v = transition->find("delay")) {
+                            if (v->isNumber()) delay = v->asNumber();
+                        }
+                        if (const JsonValue* v = transition->find("timingFunction")) {
+                            if (v->isString()) timing = v->asString();
+                        }
+                    }
+                }
+            }
+        }
+        const double local = elapsedMs - cursor;
+        double t = 0.0;
+        if (duration <= 0.0) {
+            t = local - delay >= 0.0 ? 1.0 : 0.0;
+        } else {
+            t = std::max(0.0, std::min(1.0, (local - delay) / duration));
+        }
+        const double eased = animationEasing(timing, t);
+        const AnimSnapshot base = result.state;
+        AnimSnapshot target = base;
+        if (const JsonValue* animates = action.find("animates")) {
+            if (animates->isArray()) {
+                for (const auto& animate : animates->asArray()) {
+                    if (!animate.isObject()) continue;
+                    const JsonValue* typeValue = animate.find("type");
+                    const JsonValue* argsValue = animate.find("args");
+                    if (!typeValue || !typeValue->isString() || !argsValue ||
+                        !argsValue->isArray()) {
+                        continue;
+                    }
+                    applyAnimateTarget(target, typeValue->asString(), argsValue->asArray());
+                }
+            }
+        }
+        result.state.opacity =
+            base.opacity + (target.opacity - base.opacity) * static_cast<float>(eased);
+        result.state.tx = base.tx + (target.tx - base.tx) * static_cast<float>(eased);
+        result.state.ty = base.ty + (target.ty - base.ty) * static_cast<float>(eased);
+        result.state.sx = base.sx + (target.sx - base.sx) * static_cast<float>(eased);
+        result.state.sy = base.sy + (target.sy - base.sy) * static_cast<float>(eased);
+        result.state.rotate =
+            base.rotate + (target.rotate - base.rotate) * static_cast<float>(eased);
+        result.state.hasOpacity = target.hasOpacity;
+        result.state.hasTranslate = target.hasTranslate;
+        result.state.hasScale = target.hasScale;
+        result.state.hasRotate = target.hasRotate;
+        const double total = delay + duration;
+        if (local < total) {
+            result.running = true;
+            break;
+        }
+        cursor += total;
+    }
+    return result;
+}
+
 }  // namespace
 
 MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
@@ -495,6 +648,14 @@ MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
     this->setHideHighlight(true);
 
     auto action = [this](brls::View*) {
+        if (this->preview.active) {
+            this->handleActivate();
+            return true;
+        }
+        if (this->actionSheet.active || this->modal.active) {
+            this->handleActivate();
+            return true;
+        }
         if (this->dispatchKeyToPage("a")) return true;
         if (this->handleVideoKey("a")) return true;
         this->handleActivate();
@@ -503,6 +664,18 @@ MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
     this->registerAction("确认", brls::BUTTON_A, action);
 
     this->registerAction("返回", brls::BUTTON_B, [this](brls::View*) {
+        if (this->preview.active) {
+            this->preview = ImagePreviewState{};
+            this->invalidate();
+            return true;
+        }
+        if (this->actionSheet.active) {
+            auto done = actionSheet.done;
+            actionSheet = ActionSheetState{};
+            if (done) done(-1);
+            this->invalidate();
+            return true;
+        }
         if (this->dispatchKeyToPage("b")) return true;
         // 全屏视频优先退出全屏，不直接离开小程序。
         if (!fullscreenVideoPath.empty()) {
@@ -677,6 +850,9 @@ MiniappView::~MiniappView() {
     if (hardware) hardware->shutdown();
     brls::Logger::info("MiniappView: cleanup {} page(s)", pages.size());
     for (auto& page : pages) {
+        if (page && page->runtime) page->runtime->dispatchAppEvent(false);
+    }
+    for (auto& page : pages) {
         cleanupPage(*page);
     }
     pages.clear();
@@ -747,6 +923,54 @@ void MiniappView::loadPackage() {
             }
         }
     }
+    // 分包：subpackages / subPackages 里的页面路径按「root/页面」补进声明列表。
+    auto collectSubPackages = [&](const char* key) {
+        const JsonValue* subs = appJson.find(key);
+        if (!subs || !subs->isArray()) return;
+        for (const auto& sub : subs->asArray()) {
+            if (!sub.isObject()) continue;
+            const JsonValue* rootValue = sub.find("root");
+            if (!rootValue || !rootValue->isString()) continue;
+            std::string root = rootValue->asString();
+            while (!root.empty() && root.back() == '/') root.pop_back();
+            const JsonValue* pagesValue = sub.find("pages");
+            if (!pagesValue || !pagesValue->isArray()) continue;
+            for (const auto& entry : pagesValue->asArray()) {
+                if (!entry.isString() || entry.asString().empty()) continue;
+                declaredPages.push_back(root + "/" + entry.asString());
+            }
+        }
+    };
+    collectSubPackages("subpackages");
+    collectSubPackages("subPackages");
+    // tabBar：记录 tab 页面用于 switchTab 校验与 onTabItemTap 派发。
+    if (const JsonValue* tabBar = appJson.find("tabBar")) {
+        if (tabBar->isObject()) {
+            if (const JsonValue* list = tabBar->find("list")) {
+                if (list->isArray()) {
+                    for (const auto& item : list->asArray()) {
+                        if (!item.isObject()) continue;
+                        const JsonValue* pagePath = item.find("pagePath");
+                        if (!pagePath || !pagePath->isString() || pagePath->asString().empty()) {
+                            continue;
+                        }
+                        tabPagePaths.push_back(pagePath->asString());
+                        const JsonValue* text = item.find("text");
+                        tabPageTexts.push_back(
+                            text && text->isString() ? text->asString() : std::string());
+                        bool exists = false;
+                        for (const auto& declared : declaredPages) {
+                            if (declared == pagePath->asString()) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (!exists) declaredPages.push_back(pagePath->asString());
+                    }
+                }
+            }
+        }
+    }
     if (!declaredPages.empty()) firstPage = declaredPages.front();
 
     appTitle = "NX MiniApp";
@@ -782,6 +1006,9 @@ void MiniappView::loadPackage() {
     // 下载缓存放在 storage 旁边：每个小程序一个目录，互不覆盖。
     cacheDirPath = nxkit::dataPath("miniapp/cache/" + hashText);
     nxkit::ensureDirectory(cacheDirPath);
+    // 持久用户目录：wx.env.USER_DATA_PATH 与文件系统沙盒根。
+    userDataDirPath = nxkit::dataPath("miniapp/user/" + hashText);
+    nxkit::ensureDirectory(userDataDirPath);
     loadStorage();
 
     if (!openPage(firstPage, false)) {
@@ -816,9 +1043,23 @@ bool MiniappView::openPage(const std::string& url, bool push) {
     }
 
     JsonValue query = queryFromUrl(url);
+    const bool firstOpen = !initialPageOpened;
+    initialPageOpened = true;
     if (page->runtime) {
         page->runtime->callLifecycle("onLoad", &query);
         page->runtime->callLifecycle("onShow");
+        page->runtime->dispatchAppEvent(true);
+        if (!firstOpen && !tabPagePaths.empty()) {
+            for (size_t i = 0; i < tabPagePaths.size(); ++i) {
+                if (tabPagePaths[i] != rawPath && tabPagePaths[i] != page->path) continue;
+                JsonValue detail = JsonValue::object();
+                detail.setMember("index", JsonValue::number(static_cast<double>(i)));
+                detail.setMember("pagePath", JsonValue::string(rawPath));
+                detail.setMember("text", JsonValue::string(tabPageTexts[i]));
+                page->runtime->dispatchLifecycle("onTabItemTap", &detail);
+                break;
+            }
+        }
         page->data = page->runtime->dataCopy();
         page->dataVersion = page->runtime->dataVersion();
     }
@@ -965,11 +1206,21 @@ void MiniappView::refreshHostStateCache() {
     for (const auto& id : audioIds) {
         audio[id] = collectAudioState(id);
     }
+    std::vector<JsonValue> stackEntries;
+    stackEntries.reserve(pages.size());
+    for (auto& pagePtr : pages) {
+        if (!pagePtr) continue;
+        JsonValue item = JsonValue::object();
+        item.setMember("route", JsonValue::string(pagePtr->path));
+        item.setMember("data", pagePtr->data);
+        stackEntries.push_back(std::move(item));
+    }
 
     std::lock_guard<std::mutex> lock(hostStateMutex);
     cachedSystemInfo = std::move(system);
     cachedGamepadState = std::move(pad);
     cachedAudioState = std::move(audio);
+    cachedPageStack = JsonValue::array(std::move(stackEntries));
 }
 
 namespace {
@@ -1049,6 +1300,12 @@ void applyRenderSnapshot(RenderNode& dst, const RenderNode& src) {
 
     dst.overlay = src.overlay;
     dst.autoFocus = src.autoFocus;
+    if (dst.animationText != src.animationText) {
+        dst.animationText = src.animationText;
+        dst.animationStart = src.animationText.empty() ? -1.0 : steadyMilliseconds();
+    }
+    dst.movable = src.movable;
+    dst.movableDirection = src.movableDirection;
 
     dst.horizontal = src.horizontal;
     dst.swiperIndex = src.swiperIndex;
@@ -1214,6 +1471,7 @@ bool MiniappView::reconcileTree(RenderNode& dst, RenderNode& src) {
 
 void MiniappView::rebuildLayout(PageState& page, float width, float height) {
     if (!page.root) return;
+    const float previousWidth = layoutWidth;
     const bool sizeChanged = std::fabs(width - layoutWidth) > 0.5f ||
                              std::fabs(height - layoutHeight) > 0.5f;
     if (sizeChanged || !page.root->yoga) {
@@ -1229,6 +1487,14 @@ void MiniappView::rebuildLayout(PageState& page, float width, float height) {
     layoutWidth = width;
     layoutHeight = height;
     page.layoutDirty = false;
+    if (sizeChanged && previousWidth > 0.0f && page.runtime) {
+        JsonValue detail = JsonValue::object();
+        JsonValue size = JsonValue::object();
+        size.setMember("windowWidth", JsonValue::number(width));
+        size.setMember("windowHeight", JsonValue::number(height));
+        detail.setMember("size", size);
+        page.runtime->dispatchLifecycle("onResize", &detail);
+    }
 
     // 让首个可交互节点自动获得焦点。
     std::vector<RenderNode*> collect;
@@ -1610,7 +1876,8 @@ void MiniappView::buildElement(const WxmlNode& node, const Style& parentStyle,
         "view", "text", "image", "button", "scroll-view", "swiper", "swiper-item",
         "input", "textarea", "switch", "checkbox", "checkbox-group", "radio",
         "radio-group", "slider", "navigator", "form", "progress", "rich-text",
-        "label", "icon", "video", "canvas"};
+        "label", "icon", "video", "canvas", "cover-view", "cover-image",
+        "movable-area", "movable-view"};
     bool known = false;
     for (const char* knownTag : kKnownTags) {
         if (tag == knownTag) {
@@ -1619,6 +1886,10 @@ void MiniappView::buildElement(const WxmlNode& node, const Style& parentStyle,
         }
     }
     if (!known) tag = "view";
+    const std::string rawTag = tag;
+    // cover-view / cover-image 复用 view / image 的布局与绘制，只是层级更高。
+    if (tag == "cover-view") tag = "view";
+    else if (tag == "cover-image") tag = "image";
 
     std::string classText = attributeText(node, "class", locals);
     std::string idText = attributeText(node, "id", locals);
@@ -1698,6 +1969,42 @@ void MiniappView::buildElement(const WxmlNode& node, const Style& parentStyle,
             style.background = Rgba{0.0f, 0.0f, 0.0f, 1.0f};
         }
         style.overflowHidden = true;
+    }
+
+    if (rawTag == "movable-area") {
+        style.overflowHidden = true;
+    }
+    if (rawTag == "movable-view") {
+        render->movable = true;
+        render->movableDirection = attributeText(node, "direction", locals);
+        if (render->movableDirection.empty()) render->movableDirection = "all";
+        JsonValue attr;
+        float mx = 0.0f;
+        float my = 0.0f;
+        if (evaluateAttribute(node, "x", locals, attr)) mx = toFloat(attr, 0.0f);
+        if (evaluateAttribute(node, "y", locals, attr)) my = toFloat(attr, 0.0f);
+        if (current) {
+            auto it = current->movableOffsets.find(path);
+            if (it != current->movableOffsets.end()) {
+                mx = it->second.first;
+                my = it->second.second;
+            } else {
+                current->movableOffsets[path] = {mx, my};
+            }
+        }
+        style.absolute = true;
+        style.hasLeft = true;
+        style.hasTop = true;
+        style.left = mx;
+        style.top = my;
+    }
+    if (rawTag != "image" && rawTag != "cover-image") {
+        const std::string animText = attributeText(node, "animation", locals);
+        if (!animText.empty() && animText != "null" && animText != "undefined" &&
+            animText != "{}") {
+            render->animationText = animText;
+            render->animationStart = steadyMilliseconds();
+        }
     }
 
     // 事件与 dataset。
@@ -1976,7 +2283,8 @@ void MiniappView::buildElement(const WxmlNode& node, const Style& parentStyle,
 
     bool hasChildren = tag == "view" || tag == "scroll-view" || tag == "radio-group" ||
                        tag == "checkbox-group" || tag == "form" || tag == "label" ||
-                       tag == "swiper" || tag == "swiper-item" || tag == "navigator";
+                       tag == "swiper" || tag == "swiper-item" || tag == "navigator" ||
+                       tag == "movable-area" || tag == "movable-view";
     if (hasChildren) {
         ancestors.push_back(selector);
         if (tag == "swiper") {
@@ -2110,6 +2418,13 @@ void MiniappView::draw(NVGcontext* vg, float x, float y, float width, float heig
         if (focused->isInteractive()) drawFocusRing(vg, *focused);
     }
     drawOverlays(vg, width, height);
+    const float brightness = static_cast<float>(screenBrightness());
+    if (brightness < 0.999f) {
+        nvgBeginPath(vg);
+        nvgRect(vg, 0, 0, width, height);
+        nvgFillColor(vg, nvgRGBAf(0.0f, 0.0f, 0.0f, (1.0f - brightness) * 0.85f));
+        nvgFill(vg);
+    }
 }
 
 void MiniappView::drawNode(NVGcontext* vg, RenderNode& node, float parentAlpha,
@@ -2124,6 +2439,31 @@ void MiniappView::drawNode(NVGcontext* vg, RenderNode& node, float parentAlpha,
     float drawY = node.absTop;
     float width = node.absWidth;
     float height = node.absHeight;
+
+    bool animatedTransform = false;
+    if (!node.animationText.empty()) {
+        const double elapsed = node.animationStart < 0.0
+                                   ? 1e9
+                                   : (steadyMilliseconds() - node.animationStart);
+        AnimationResult ar = evaluateAnimationText(node.animationText, elapsed);
+        if (ar.valid) {
+            alpha *= ar.state.opacity;
+            if (alpha <= 0.001f) return;
+            if (!ar.running) node.animationStart = -1.0;
+            if (ar.state.hasTranslate || ar.state.hasScale || ar.state.hasRotate) {
+                const float cx = drawX + width * 0.5f;
+                const float cy = drawY + height * 0.5f;
+                nvgSave(vg);
+                animatedTransform = true;
+                nvgTranslate(vg, cx + ar.state.tx, cy + ar.state.ty);
+                if (ar.state.hasRotate) {
+                    nvgRotate(vg, ar.state.rotate * 3.14159265f / 180.0f);
+                }
+                if (ar.state.hasScale) nvgScale(vg, ar.state.sx, ar.state.sy);
+                nvgTranslate(vg, -cx, -cy);
+            }
+        }
+    }
 
     // box-shadow 近似：在背景下方绘制一层偏移的半透明圆角矩形。
     if (node.style.hasShadow) {
@@ -2196,6 +2536,7 @@ void MiniappView::drawNode(NVGcontext* vg, RenderNode& node, float parentAlpha,
     }
 
     if (clip) nvgRestore(vg);
+    if (animatedTransform) nvgRestore(vg);
 }
 
 void MiniappView::drawBackground(NVGcontext* vg, RenderNode& node, float alpha) {
@@ -3194,7 +3535,8 @@ void MiniappView::drawVideoOverlay() {
         node && node->tag == "video" &&
         (overlayClock < videoOverlayUntil || !node->videoPlaying || node->videoWaiting ||
          node->videoError || !videoOsdText.empty());
-    const bool overlaysActive = modal.active || loadingVisible ||
+    const bool overlaysActive = modal.active || actionSheet.active || preview.active ||
+                                loadingVisible ||
                                 (!toastText.empty() && overlayClock < toastUntil);
     if (!fullscreenHasOverlay && !overlaysActive && !controlsVisible) return;
 
@@ -3491,7 +3833,105 @@ void MiniappView::drawOverlays(NVGcontext* vg, float width, float height) {
                 toastText.c_str(), nullptr);
     }
 
-    if (!modal.active) return;
+    if (actionSheet.active) {
+        nvgBeginPath(vg);
+        nvgRect(vg, 0, 0, width, height);
+        nvgFillColor(vg, nvgRGBAf(0.0f, 0.0f, 0.0f, 0.55f));
+        nvgFill(vg);
+        const float panelWidth = std::min(720.0f, width * 0.7f);
+        const float rowHeight = 64.0f;
+        const float padding = 24.0f;
+        const float titleHeight = actionSheet.title.empty() ? 0.0f : 56.0f;
+        const float panelHeight =
+            padding * 2.0f + titleHeight +
+            static_cast<float>(actionSheet.items.size()) * rowHeight;
+        const float left = (width - panelWidth) * 0.5f;
+        const float top = (height - panelHeight) * 0.5f;
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, left, top, panelWidth, panelHeight, 22.0f);
+        nvgFillColor(vg, nvgRGBf(0.12f, 0.13f, 0.15f));
+        nvgFill(vg);
+        nvgFontFaceId(vg, fontId);
+        if (!actionSheet.title.empty()) {
+            nvgFontSize(vg, 24.0f);
+            nvgFillColor(vg, nvgRGBf(0.70f, 0.73f, 0.78f));
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgText(vg, left + panelWidth * 0.5f, top + padding + titleHeight * 0.5f,
+                    actionSheet.title.c_str(), nullptr);
+        }
+        const float rowStart = top + padding + titleHeight;
+        for (size_t i = 0; i < actionSheet.items.size(); ++i) {
+            const float rowY = rowStart + static_cast<float>(i) * rowHeight;
+            const bool selected = static_cast<int>(i) == actionSheet.focus;
+            if (selected) {
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, left + 12.0f, rowY + 4.0f, panelWidth - 24.0f,
+                               rowHeight - 8.0f, 12.0f);
+                nvgFillColor(vg, toColor(kAccent));
+                nvgFill(vg);
+            }
+            nvgFontSize(vg, 26.0f);
+            nvgFillColor(vg, selected ? nvgRGBf(0.04f, 0.10f, 0.07f)
+                                      : nvgRGBf(0.92f, 0.93f, 0.95f));
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgText(vg, left + panelWidth * 0.5f, rowY + rowHeight * 0.5f,
+                    actionSheet.items[i].c_str(), nullptr);
+        }
+    }
+
+    auto drawPreview = [&]() {
+        nvgBeginPath(vg);
+        nvgRect(vg, 0, 0, width, height);
+        nvgFillColor(vg, nvgRGB(0, 0, 0));
+        nvgFill(vg);
+        if (preview.index < 0 ||
+            preview.index >= static_cast<int>(preview.urls.size())) {
+            return;
+        }
+        std::string url = preview.urls[preview.index];
+        if (url.rfind("wxfile://usr", 0) == 0) {
+            std::lock_guard<std::mutex> lock(hostStateMutex);
+            url = userDataDirPath + url.substr(12);
+        }
+        const std::string baseDir = current ? current->dir : packageDir;
+        const int tex = imageTexture(url, baseDir);
+        if (tex > 0) {
+            int imageWidth = 0;
+            int imageHeight = 0;
+            nvgImageSize(vg, tex, &imageWidth, &imageHeight);
+            if (imageWidth > 0 && imageHeight > 0) {
+                const float scale =
+                    std::min(width / static_cast<float>(imageWidth),
+                             height / static_cast<float>(imageHeight)) *
+                    0.96f;
+                const float drawWidth = static_cast<float>(imageWidth) * scale;
+                const float drawHeight = static_cast<float>(imageHeight) * scale;
+                const float drawLeft = (width - drawWidth) * 0.5f;
+                const float drawTop = (height - drawHeight) * 0.5f;
+                NVGpaint paint = nvgImagePattern(vg, drawLeft, drawTop, drawWidth, drawHeight,
+                                                 0.0f, tex, 1.0f);
+                nvgBeginPath(vg);
+                nvgRect(vg, drawLeft, drawTop, drawWidth, drawHeight);
+                nvgFillPaint(vg, paint);
+                nvgFill(vg);
+            }
+        }
+        if (preview.urls.size() > 1) {
+            nvgFontFaceId(vg, fontId);
+            nvgFontSize(vg, 22.0f);
+            nvgFillColor(vg, nvgRGBAf(1.0f, 1.0f, 1.0f, 0.85f));
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
+            const std::string counter =
+                std::to_string(preview.index + 1) + "/" +
+                std::to_string(preview.urls.size());
+            nvgText(vg, width - 32.0f, 24.0f, counter.c_str(), nullptr);
+        }
+    };
+
+    if (!modal.active) {
+        if (preview.active) drawPreview();
+        return;
+    }
 
     nvgBeginPath(vg);
     nvgRect(vg, 0, 0, width, height);
@@ -3548,6 +3988,7 @@ void MiniappView::drawOverlays(NVGcontext* vg, float width, float height) {
         nvgText(vg, buttonX + buttonWidth * 0.5f, buttonY + buttonHeight * 0.5f,
                 label, nullptr);
     }
+    if (preview.active) drawPreview();
 }
 
 void MiniappView::drawError(NVGcontext* vg, float x, float y, float width,
@@ -3608,14 +4049,31 @@ bool MiniappView::isDpadHeld(brls::ControllerButton pad) {
 }
 
 bool MiniappView::dispatchKeyToPage(const std::string& key) {
-    // 容器弹窗打开时按键归弹窗所有；没有页面时也不转发。
-    if (!current || !current->runtime || modal.active) return false;
+    // 容器弹窗/动作面板/图片预览打开时按键归浮层所有；没有页面时也不转发。
+    if (!current || !current->runtime || modal.active || actionSheet.active || preview.active) {
+        return false;
+    }
     bool consumed = false;
     if (!current->runtime->dispatchKey(key, consumed)) return false;
     return consumed;
 }
 
 void MiniappView::handleActivate() {
+    if (preview.active) {
+        if (preview.urls.size() > 1) {
+            preview.index = (preview.index + 1) % static_cast<int>(preview.urls.size());
+            this->invalidate();
+        }
+        return;
+    }
+    if (actionSheet.active) {
+        const int index = actionSheet.focus;
+        auto done = actionSheet.done;
+        actionSheet = ActionSheetState{};
+        if (done) done(index);
+        this->invalidate();
+        return;
+    }
     if (modal.active) {
         bool confirm = modal.showCancel ? (modal.focus != 0) : true;
         auto done = modal.done;
@@ -3633,6 +4091,46 @@ void MiniappView::handlePointerTap(float x, float y) {
     if (!current) return;
     if (suppressTap) {
         suppressTap = false;
+        return;
+    }
+
+    if (preview.active) {
+        if (preview.urls.size() > 1) {
+            if (x >= layoutWidth * 0.5f) {
+                preview.index = (preview.index + 1) % static_cast<int>(preview.urls.size());
+            } else {
+                preview.index =
+                    (preview.index - 1 + static_cast<int>(preview.urls.size())) %
+                    static_cast<int>(preview.urls.size());
+            }
+            this->invalidate();
+        }
+        return;
+    }
+
+    if (actionSheet.active) {
+        const float panelWidth = std::min(720.0f, layoutWidth * 0.7f);
+        const float rowHeight = 64.0f;
+        const float padding = 24.0f;
+        const float titleHeight = actionSheet.title.empty() ? 0.0f : 56.0f;
+        const float panelHeight =
+            padding * 2.0f + titleHeight +
+            static_cast<float>(actionSheet.items.size()) * rowHeight;
+        const float left = (layoutWidth - panelWidth) * 0.5f;
+        const float top = (layoutHeight - panelHeight) * 0.5f;
+        const float rowStart = top + padding + titleHeight;
+        int picked = -1;
+        if (x >= left && x <= left + panelWidth && y >= rowStart &&
+            y <= rowStart + static_cast<float>(actionSheet.items.size()) * rowHeight) {
+            picked = static_cast<int>((y - rowStart) / rowHeight);
+            if (picked < 0 || picked >= static_cast<int>(actionSheet.items.size())) {
+                picked = -1;
+            }
+        }
+        auto done = actionSheet.done;
+        actionSheet = ActionSheetState{};
+        if (done) done(picked);
+        this->invalidate();
         return;
     }
 
@@ -3693,11 +4191,13 @@ void MiniappView::handlePointerTap(float x, float y) {
 
 void MiniappView::handlePointerState(float x, float y, const std::string& phase) {
     if (!current || !current->root) return;
+    if (modal.active || actionSheet.active || preview.active) return;
 
     if (phase == "start") {
         suppressTap = false;
         longPressFired = false;
         longPressCancelled = false;
+        current->pullDownFired = false;
         RenderNode* hit = hitTestNode(*current->root, x, y);
         RenderNode* target = nullptr;
         for (RenderNode* node = hit; node; node = node->parent) {
@@ -3717,17 +4217,37 @@ void MiniappView::handlePointerState(float x, float y, const std::string& phase)
         // 直接滑动列表，不必依赖摇杆把焦点移到每个子项。canvas 等有触摸回调的
         // 节点保持原有行为，避免抢走画笔/拖拽手势。
         touchScrollPath.clear();
+        touchMovablePath.clear();
         if (!target) {
+            // 优先响应 movable-view 的拖动，它通常位于可滚动区域内部。
             for (RenderNode* node = hit; node; node = node->parent) {
-                if (!node->isScrollView()) continue;
-                const float viewport = node->horizontal ? node->absWidth : node->absHeight;
-                const float content = node->horizontal ? node->contentWidth : node->contentHeight;
-                if (content > viewport + 1.0f) {
-                    touchScrollPath = node->path;
-                    touchScrollLastX = x;
-                    touchScrollLastY = y;
+                if (!node->movable) continue;
+                touchMovablePath = node->path;
+                touchMovableStartX = x;
+                touchMovableStartY = y;
+                auto it = current->movableOffsets.find(node->path);
+                if (it != current->movableOffsets.end()) {
+                    touchMovableOriginX = it->second.first;
+                    touchMovableOriginY = it->second.second;
+                } else {
+                    touchMovableOriginX = node->style.left;
+                    touchMovableOriginY = node->style.top;
                 }
                 break;
+            }
+            if (touchMovablePath.empty()) {
+                for (RenderNode* node = hit; node; node = node->parent) {
+                    if (!node->isScrollView()) continue;
+                    const float viewport = node->horizontal ? node->absWidth : node->absHeight;
+                    const float content =
+                        node->horizontal ? node->contentWidth : node->contentHeight;
+                    if (content > viewport + 1.0f) {
+                        touchScrollPath = node->path;
+                        touchScrollLastX = x;
+                        touchScrollLastY = y;
+                    }
+                    break;
+                }
             }
         }
         if (target) dispatchTouchEvent("touchstart", target, x, y);
@@ -3748,12 +4268,50 @@ void MiniappView::handlePointerState(float x, float y, const std::string& phase)
                 dispatchTouchEvent("touchmove", target, x, y);
             }
         }
+        if (!touchMovablePath.empty()) {
+            if (RenderNode* node = findNodeByPath(*current->root, touchMovablePath)) {
+                float dx = x - touchMovableStartX;
+                float dy = y - touchMovableStartY;
+                if (node->movableDirection == "horizontal") dy = 0.0f;
+                else if (node->movableDirection == "vertical") dx = 0.0f;
+                float maxX = 0.0f;
+                float maxY = 0.0f;
+                if (node->parent) {
+                    maxX = std::max(0.0f, node->parent->absWidth - node->absWidth);
+                    maxY = std::max(0.0f, node->parent->absHeight - node->absHeight);
+                }
+                const float nextX = std::max(0.0f, std::min(maxX, touchMovableOriginX + dx));
+                const float nextY = std::max(0.0f, std::min(maxY, touchMovableOriginY + dy));
+                auto& stored = current->movableOffsets[node->path];
+                if (std::abs(stored.first - nextX) > 0.01f ||
+                    std::abs(stored.second - nextY) > 0.01f) {
+                    stored.first = nextX;
+                    stored.second = nextY;
+                    current->dirty = true;
+                    if (std::abs(x - touchStartX) > 6.0f || std::abs(y - touchStartY) > 6.0f) {
+                        suppressTap = true;
+                    }
+                    JsonValue detail = JsonValue::object();
+                    detail.setMember("x", JsonValue::number(nextX));
+                    detail.setMember("y", JsonValue::number(nextY));
+                    detail.setMember("source", JsonValue::string("touch"));
+                    triggerChange(node, detail, "change");
+                }
+            }
+        }
         if (!touchScrollPath.empty()) {
             if (RenderNode* view = findNodeByPath(*current->root, touchScrollPath)) {
                 const float dx = x - touchScrollLastX;
                 const float dy = y - touchScrollLastY;
                 touchScrollLastX = x;
                 touchScrollLastY = y;
+                // 顶部继续下拉超过阈值触发 onPullDownRefresh。
+                if (!view->horizontal && view->scrollOffset <= 0.5f &&
+                    (y - touchStartY) > 60.0f && !current->pullDownFired && current->runtime) {
+                    current->pullDownFired = true;
+                    suppressTap = true;
+                    current->runtime->dispatchLifecycle("onPullDownRefresh", nullptr);
+                }
                 const float delta = view->horizontal ? -dx : -dy;
                 const float viewport = view->horizontal ? view->absWidth : view->absHeight;
                 const float content = view->horizontal ? view->contentWidth : view->contentHeight;
@@ -3785,6 +4343,7 @@ void MiniappView::handlePointerState(float x, float y, const std::string& phase)
         touchActive = false;
         touchTargetPath.clear();
         touchScrollPath.clear();
+        touchMovablePath.clear();
     }
 }
 
@@ -4691,6 +5250,31 @@ void MiniappView::activateInput(RenderNode* node) {
 }
 
 bool MiniappView::handleDirection(brls::FocusDirection direction) {
+    if (preview.active) {
+        if (preview.urls.size() > 1) {
+            if (direction == brls::FocusDirection::LEFT) {
+                preview.index =
+                    (preview.index - 1 + static_cast<int>(preview.urls.size())) %
+                    static_cast<int>(preview.urls.size());
+            } else if (direction == brls::FocusDirection::RIGHT) {
+                preview.index =
+                    (preview.index + 1) % static_cast<int>(preview.urls.size());
+            }
+            this->invalidate();
+        }
+        return true;
+    }
+    if (actionSheet.active) {
+        if (direction == brls::FocusDirection::UP) {
+            actionSheet.focus = std::max(0, actionSheet.focus - 1);
+        } else if (direction == brls::FocusDirection::DOWN) {
+            actionSheet.focus =
+                std::min(static_cast<int>(actionSheet.items.size()) - 1,
+                         actionSheet.focus + 1);
+        }
+        this->invalidate();
+        return true;
+    }
     if (modal.active) {
         if (direction == brls::FocusDirection::LEFT) modal.focus = 0;
         if (direction == brls::FocusDirection::RIGHT) modal.focus = 1;
@@ -4890,6 +5474,21 @@ void MiniappView::tick(double now) {
         }
     }
     overlayClock = now;
+    // wx.pageScrollTo：按 duration 缓动主滚动容器。
+    if (!pageScrollPath.empty() && pageScrollDuration > 0) {
+        const double progress =
+            (now - pageScrollStart) / static_cast<double>(std::max(1, pageScrollDuration));
+        const double clamped = std::max(0.0, std::min(1.0, progress));
+        const double eased = 1.0 - std::pow(1.0 - clamped, 3.0);
+        const float value =
+            pageScrollFrom +
+            (pageScrollTarget - pageScrollFrom) * static_cast<float>(eased);
+        current->scrollOffsets[pageScrollPath] = value;
+        current->dirty = true;
+        if (progress >= 1.0) pageScrollPath.clear();
+        this->invalidate();
+    }
+    if (preview.active) this->invalidate();
     // 长按方向键连续快进/快退：首按 10 秒，之后按 20/30/40/50 秒递增加速，松手即停。
     if (videoSeekDir != 0.0) {
         const brls::ControllerButton button =
@@ -4939,12 +5538,15 @@ void MiniappView::tick(double now) {
 
     if (!toastText.empty() && now >= toastUntil) toastText.clear();
 
-    // swiper 自动轮播。
+    // swiper 自动轮播、动画节点重绘与页面级滚动事件。
     if (current->root) {
         std::vector<RenderNode*> stack{current->root.get()};
         while (!stack.empty()) {
             RenderNode* node = stack.back();
             stack.pop_back();
+            if (!node->animationText.empty() && node->animationStart >= 0.0) {
+                this->invalidate();
+            }
             if (node->tag == "swiper" && node->autoplay && node->swiperCount > 1) {
                 auto it = current->swiperLast.find(node->path);
                 if (it == current->swiperLast.end()) {
@@ -4965,6 +5567,40 @@ void MiniappView::tick(double now) {
                 pumpVideo(*current, *node, now);
             }
             for (auto& child : node->children) stack.push_back(child.get());
+        }
+    }
+    // 页面级滚动事件：以主纵向 scroll-view 为页面滚动容器。
+    if (current->root && current->runtime) {
+        RenderNode* mainScroll = nullptr;
+        std::vector<RenderNode*> scrollStack{current->root.get()};
+        while (!scrollStack.empty()) {
+            RenderNode* node = scrollStack.back();
+            scrollStack.pop_back();
+            if (node->isScrollView() && !node->horizontal) {
+                mainScroll = node;
+                break;
+            }
+            for (auto& child : node->children) {
+                if (child) scrollStack.push_back(child.get());
+            }
+        }
+        if (mainScroll) {
+            const float top = mainScroll->scrollOffset;
+            if (std::fabs(top - current->lastPageScroll) > 0.5f) {
+                current->lastPageScroll = top;
+                JsonValue detail = JsonValue::object();
+                detail.setMember("scrollTop", JsonValue::number(top));
+                current->runtime->dispatchLifecycle("onPageScroll", &detail);
+                const float maxOffset =
+                    std::max(0.0f, mainScroll->contentHeight - mainScroll->absHeight);
+                const bool atBottom = maxOffset > 1.0f && top >= maxOffset - 2.0f;
+                if (atBottom && !current->reachBottomFired) {
+                    current->reachBottomFired = true;
+                    current->runtime->dispatchLifecycle("onReachBottom", nullptr);
+                } else if (!atBottom) {
+                    current->reachBottomFired = false;
+                }
+            }
         }
     }
 }
@@ -5803,6 +6439,426 @@ void MiniappView::setKeepScreenOn(bool on) {
 std::string MiniappView::cacheDir() {
     std::lock_guard<std::mutex> lock(hostStateMutex);
     return cacheDirPath;
+}
+
+JsonValue MiniappView::pageStack() {
+    std::lock_guard<std::mutex> lock(hostStateMutex);
+    return cachedPageStack;
+}
+
+std::string MiniappView::userDataDir() {
+    std::lock_guard<std::mutex> lock(hostStateMutex);
+    return userDataDirPath;
+}
+
+void MiniappView::showActionSheet(const std::string& title,
+                                  const std::vector<std::string>& items,
+                                  std::function<void(int)> done) {
+    postUi([this, title, items, done = std::move(done)]() {
+        actionSheet = ActionSheetState{};
+        if (items.empty()) {
+            if (done) done(-1);
+            invalidate();
+            return;
+        }
+        actionSheet.active = true;
+        actionSheet.title = title;
+        actionSheet.items = items;
+        actionSheet.focus = 0;
+        actionSheet.done = std::move(done);
+        invalidate();
+    });
+}
+
+void MiniappView::queryNodes(const std::string& selector, bool all,
+                             std::function<void(const JsonValue&)> done) {
+    postUi([this, selector, all, done = std::move(done)]() {
+        if (selector == "__viewport__") {
+            JsonValue obj = JsonValue::object();
+            obj.setMember("id", JsonValue::string(""));
+            obj.setMember("dataset", JsonValue::object());
+            obj.setMember("left", JsonValue::number(0.0));
+            obj.setMember("top", JsonValue::number(0.0));
+            obj.setMember("width", JsonValue::number(layoutWidth));
+            obj.setMember("height", JsonValue::number(layoutHeight));
+            obj.setMember("right", JsonValue::number(layoutWidth));
+            obj.setMember("bottom", JsonValue::number(layoutHeight));
+            obj.setMember("scrollTop", JsonValue::number(0.0));
+            obj.setMember("scrollLeft", JsonValue::number(0.0));
+            obj.setMember("name", JsonValue::string("viewport"));
+            std::vector<JsonValue> list;
+            list.push_back(obj);
+            if (done) done(JsonValue::array(std::move(list)));
+            return;
+        }
+        if (!current || !current->root || selector.empty()) {
+            if (done) done(JsonValue::array());
+            return;
+        }
+        auto splitSpaces = [](const std::string& text) {
+            std::vector<std::string> parts;
+            std::string currentPart;
+            for (char ch : text) {
+                if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+                    if (!currentPart.empty()) {
+                        parts.push_back(currentPart);
+                        currentPart.clear();
+                    }
+                } else {
+                    currentPart.push_back(ch);
+                }
+            }
+            if (!currentPart.empty()) parts.push_back(currentPart);
+            return parts;
+        };
+        auto matchSimple = [](const RenderNode& node, const std::string& part) {
+            if (part.empty() || part == "*") return true;
+            std::string body = part;
+            std::string idPart;
+            const size_t hashPos = body.find('#');
+            if (hashPos != std::string::npos) {
+                idPart = body.substr(hashPos + 1);
+                body = body.substr(0, hashPos);
+            }
+            if (!idPart.empty() && node.id != idPart) return false;
+            const size_t dot = body.find('.');
+            const std::string tagPart = dot == std::string::npos ? body : body.substr(0, dot);
+            if (!tagPart.empty() && tagPart != "*" && node.tag != tagPart) return false;
+            size_t pos = dot;
+            while (pos != std::string::npos) {
+                const size_t next = body.find('.', pos + 1);
+                const std::string cls =
+                    body.substr(pos + 1, next == std::string::npos ? std::string::npos
+                                                                    : next - pos - 1);
+                if (!cls.empty()) {
+                    bool found = false;
+                    for (const auto& existing : node.classes) {
+                        if (existing == cls) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) return false;
+                }
+                pos = next;
+            }
+            return true;
+        };
+        // 支持逗号并列与空格后代选择器。
+        std::vector<std::vector<std::string>> alternatives;
+        {
+            std::string item;
+            auto pushItem = [&](const std::string& text) {
+                auto parts = splitSpaces(text);
+                if (!parts.empty()) alternatives.push_back(std::move(parts));
+            };
+            for (char ch : selector) {
+                if (ch == ',') {
+                    pushItem(item);
+                    item.clear();
+                } else {
+                    item.push_back(ch);
+                }
+            }
+            pushItem(item);
+        }
+        auto matches = [&](const RenderNode& node) {
+            for (const auto& parts : alternatives) {
+                if (parts.empty()) continue;
+                if (!matchSimple(node, parts.back())) continue;
+                const RenderNode* cur = node.parent;
+                bool ok = true;
+                for (int i = static_cast<int>(parts.size()) - 2; i >= 0; --i) {
+                    while (cur && !matchSimple(*cur, parts[i])) cur = cur->parent;
+                    if (!cur) {
+                        ok = false;
+                        break;
+                    }
+                    cur = cur->parent;
+                }
+                if (ok) return true;
+            }
+            return false;
+        };
+        auto snapshot = [](const RenderNode& node) {
+            JsonValue obj = JsonValue::object();
+            obj.setMember("id", JsonValue::string(node.id));
+            JsonValue dataset = JsonValue::object();
+            for (const auto& entry : node.dataset) {
+                dataset.setMember(entry.first, JsonValue::string(entry.second));
+            }
+            obj.setMember("dataset", dataset);
+            obj.setMember("left", JsonValue::number(node.absLeft));
+            obj.setMember("top", JsonValue::number(node.absTop));
+            obj.setMember("width", JsonValue::number(node.absWidth));
+            obj.setMember("height", JsonValue::number(node.absHeight));
+            obj.setMember("right", JsonValue::number(node.absLeft + node.absWidth));
+            obj.setMember("bottom", JsonValue::number(node.absTop + node.absHeight));
+            const bool scrollable = node.isScrollView();
+            obj.setMember("scrollTop",
+                          JsonValue::number(scrollable && !node.horizontal ? node.scrollOffset
+                                                                           : 0.0));
+            obj.setMember("scrollLeft",
+                          JsonValue::number(scrollable && node.horizontal ? node.scrollOffset
+                                                                          : 0.0));
+            obj.setMember("name", JsonValue::string(node.tag));
+            return obj;
+        };
+        std::vector<JsonValue> results;
+        std::function<void(RenderNode&)> walk = [&](RenderNode& node) {
+            if (!all && !results.empty()) return;
+            if (matches(node)) {
+                results.push_back(snapshot(node));
+                if (!all) return;
+            }
+            for (auto& child : node.children) {
+                if (!child) continue;
+                walk(*child);
+                if (!all && !results.empty()) return;
+            }
+        };
+        walk(*current->root);
+        JsonValue output = JsonValue::array(std::move(results));
+        if (done) done(output);
+    });
+}
+
+void MiniappView::pageScrollTo(float top, int durationMs) {
+    postUi([this, top, durationMs]() {
+        if (!current || !current->root) return;
+        RenderNode* scroll = nullptr;
+        std::function<void(RenderNode&)> find = [&](RenderNode& node) {
+            if (scroll) return;
+            if (node.isScrollView() && !node.horizontal) {
+                scroll = &node;
+                return;
+            }
+            for (auto& child : node.children) {
+                if (child) find(*child);
+                if (scroll) return;
+            }
+        };
+        find(*current->root);
+        if (!scroll) return;
+        const float maxOffset = std::max(0.0f, scroll->contentHeight - scroll->absHeight);
+        const float target = std::max(0.0f, std::min(maxOffset, top));
+        if (durationMs <= 0) {
+            current->scrollOffsets[scroll->path] = target;
+            current->dirty = true;
+            invalidate();
+        } else {
+            pageScrollPath = scroll->path;
+            pageScrollFrom = scroll->scrollOffset;
+            pageScrollTarget = target;
+            pageScrollStart = steadyMilliseconds();
+            pageScrollDuration = durationMs;
+        }
+    });
+}
+
+void MiniappView::setPreferredFramesPerSecond(int fps) {
+    if (fps <= 0) fps = 60;
+    std::lock_guard<std::mutex> lock(hostStateMutex);
+    preferredFps = std::max(15, std::min(60, fps));
+}
+
+void MiniappView::setNavigationBarColor(const std::string& background,
+                                        const std::string& frontColor) {
+    postUi([this, background, frontColor]() {
+        navigationBarBackground = background;
+        navigationBarFront = frontColor;
+        invalidate();
+    });
+}
+
+void MiniappView::previewImage(const std::vector<std::string>& urls,
+                               const std::string& currentUrl) {
+    postUi([this, urls, currentUrl]() {
+        if (urls.empty()) return;
+        preview = ImagePreviewState{};
+        preview.active = true;
+        preview.urls = urls;
+        preview.index = 0;
+        for (size_t i = 0; i < urls.size(); ++i) {
+            if (urls[i] == currentUrl) {
+                preview.index = static_cast<int>(i);
+                break;
+            }
+        }
+        invalidate();
+    });
+}
+
+void MiniappView::chooseImage(
+    int count,
+    std::function<void(const std::vector<std::string>&, const std::string&)> done) {
+    std::string userDir;
+    std::string cacheDirCopy;
+    {
+        std::lock_guard<std::mutex> lock(hostStateMutex);
+        userDir = userDataDirPath;
+        cacheDirCopy = cacheDirPath;
+    }
+    if (count <= 0) count = 9;
+    std::vector<std::string> paths;
+    auto isImage = [](const std::filesystem::path& path) {
+        std::string ext = path.extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" ||
+               ext == ".bmp" || ext == ".gif";
+    };
+    auto scan = [&](const std::string& root) {
+        if (root.empty() || static_cast<int>(paths.size()) >= count) return;
+        std::error_code ec;
+        size_t visited = 0;
+        for (auto it = std::filesystem::recursive_directory_iterator(root, ec);
+             !ec && it != std::filesystem::recursive_directory_iterator();
+             it.increment(ec)) {
+            if (static_cast<int>(paths.size()) >= count || visited >= 200) break;
+            ++visited;
+            if (!it->is_regular_file(ec)) continue;
+            if (!isImage(it->path())) continue;
+            paths.push_back(it->path().generic_string());
+        }
+    };
+    scan(userDir);
+    scan(cacheDirCopy);
+    if (paths.empty()) {
+        if (done) done({}, "no image available");
+        return;
+    }
+    if (done) done(paths, "");
+}
+
+JsonValue MiniappView::imageInfo(const std::string& src, const std::string& baseDir) {
+    if (src.empty()) return JsonValue::object();
+    std::string userDir;
+    {
+        std::lock_guard<std::mutex> lock(hostStateMutex);
+        userDir = userDataDirPath;
+    }
+    std::string path;
+    if (src.rfind("wxfile://usr", 0) == 0) {
+        path = userDir + src.substr(12);
+    } else if (src.front() == '/' && std::filesystem::exists(src)) {
+        path = src;
+    } else {
+        path = resolveLocalPath(src, baseDir);
+    }
+    if (path.empty()) return JsonValue::object();
+    int width = 0;
+    int height = 0;
+    int comp = 0;
+    if (!stbi_info(path.c_str(), &width, &height, &comp) || width <= 0 || height <= 0) {
+        return JsonValue::object();
+    }
+    std::string ext = std::filesystem::path(path).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string type = "png";
+    if (ext == ".jpg" || ext == ".jpeg") type = "jpeg";
+    else if (ext == ".webp") type = "webp";
+    else if (ext == ".bmp") type = "bmp";
+    else if (ext == ".gif") type = "gif";
+    JsonValue info = JsonValue::object();
+    info.setMember("width", JsonValue::number(width));
+    info.setMember("height", JsonValue::number(height));
+    info.setMember("path", JsonValue::string(path));
+    info.setMember("orientation", JsonValue::string("up"));
+    info.setMember("type", JsonValue::string(type));
+    return info;
+}
+
+std::string MiniappView::compressImage(const std::string& src, int quality,
+                                       const std::string& baseDir) {
+    (void)quality;
+    if (src.empty()) return {};
+    std::string userDir;
+    std::string cacheDirCopy;
+    {
+        std::lock_guard<std::mutex> lock(hostStateMutex);
+        userDir = userDataDirPath;
+        cacheDirCopy = cacheDirPath;
+    }
+    if (cacheDirCopy.empty()) return {};
+    std::string path;
+    if (src.rfind("wxfile://usr", 0) == 0) {
+        path = userDir + src.substr(12);
+    } else if (src.front() == '/' && std::filesystem::exists(src)) {
+        path = src;
+    } else {
+        path = resolveLocalPath(src, baseDir);
+    }
+    if (path.empty() || !std::filesystem::exists(path)) return {};
+    std::error_code ec;
+    nxkit::ensureDirectory(cacheDirCopy);
+    const std::string output =
+        cacheDirCopy + "/compressed_" +
+        std::to_string(static_cast<unsigned long long>(std::hash<std::string>{}(path)) &
+                       0xffffffULL) +
+        ".jpg";
+    // 没有 JPEG 编码器时按原图落盘到临时目录，保证返回的临时路径可用。
+    std::filesystem::copy_file(path, output,
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) return {};
+    return output;
+}
+
+JsonValue MiniappView::batteryInfo() {
+    JsonValue info = JsonValue::object();
+    int level = 100;
+    bool charging = true;
+#ifdef __SWITCH__
+    static bool psmInitialized = false;
+    static bool psmAvailable = false;
+    if (!psmInitialized) {
+        psmInitialized = true;
+        psmAvailable = R_SUCCEEDED(psmInitialize());
+    }
+    if (psmAvailable) {
+        u32 percent = 0;
+        if (R_SUCCEEDED(psmGetBatteryChargePercentage(&percent))) {
+            level = static_cast<int>(percent);
+        }
+        PsmChargerType charger = PsmChargerType_Unconnected;
+        if (R_SUCCEEDED(psmGetChargerType(&charger))) {
+            charging = charger != PsmChargerType_Unconnected;
+        }
+    }
+#else
+    charging = false;
+#endif
+    info.setMember("level", JsonValue::number(level));
+    info.setMember("isCharging", JsonValue::boolean(charging));
+    return info;
+}
+
+void MiniappView::setScreenBrightness(double value) {
+    std::lock_guard<std::mutex> lock(hostStateMutex);
+    screenBrightnessValue = std::max(0.0, std::min(1.0, value));
+}
+
+double MiniappView::screenBrightness() {
+    std::lock_guard<std::mutex> lock(hostStateMutex);
+    return screenBrightnessValue;
+}
+
+int MiniappView::memoryWarningLevel() {
+#ifdef __SWITCH__
+    u64 total = 0;
+    u64 used = 0;
+    if (R_FAILED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)) ||
+        R_FAILED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0)) ||
+        total == 0) {
+        return 0;
+    }
+    const double ratio = static_cast<double>(used) / static_cast<double>(total);
+    if (ratio >= 0.97) return 15;
+    if (ratio >= 0.92) return 10;
+    if (ratio >= 0.85) return 5;
+#endif
+    return 0;
 }
 
 std::vector<std::string> MiniappView::storageKeys() {

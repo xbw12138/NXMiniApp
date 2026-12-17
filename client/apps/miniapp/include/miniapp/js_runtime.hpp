@@ -157,6 +157,72 @@ public:
 
     /// 音频实例当前状态；宿主不支持时返回空对象。
     virtual JsonValue audioState(const std::string& id) { return JsonValue::object(); }
+
+    /// 页面栈快照（getCurrentPages）：每项 {route, data}，顺序与页面栈一致。
+    virtual JsonValue pageStack() { return JsonValue::array(); }
+
+    /// 小程序持久用户目录（wx.env.USER_DATA_PATH 与文件系统沙盒根）。
+    virtual std::string userDataDir() { return {}; }
+
+    /// wx.showActionSheet：items 为选项文本，done 回调返回下标，取消返回 -1。
+    virtual void showActionSheet(const std::string& /*title*/,
+                                 const std::vector<std::string>& /*items*/,
+                                 std::function<void(int)> done) {
+        if (done) done(-1);
+    }
+
+    /// selector query：返回匹配节点的快照数组（rect/scroll/id/dataset）。
+    virtual void queryNodes(const std::string& /*selector*/, bool /*all*/,
+                            std::function<void(const JsonValue&)> done) {
+        if (done) done(JsonValue::array());
+    }
+
+    /// wx.pageScrollTo：滚动页面主滚动容器。
+    virtual void pageScrollTo(float /*top*/, int /*durationMs*/) {}
+    /// wx.setPreferredFramesPerSecond：希望容器按指定帧率驱动动画。
+    virtual void setPreferredFramesPerSecond(int /*fps*/) {}
+    /// wx.setNavigationBarColor：更新导航栏配色。
+    virtual void setNavigationBarColor(const std::string& /*background*/,
+                                       const std::string& /*frontColor*/) {}
+
+    /// wx.previewImage：全屏图片查看器。
+    virtual void previewImage(const std::vector<std::string>& /*urls*/,
+                              const std::string& /*current*/) {}
+
+    /// wx.chooseImage：返回可选图片路径（宿主受限时返回错误说明）。
+    virtual void chooseImage(int /*count*/,
+                             std::function<void(const std::vector<std::string>&,
+                                                const std::string&)> done) {
+        if (done) done({}, "chooseImage is not supported");
+    }
+
+    /// wx.getImageInfo：按本地路径/包内相对路径读取图片尺寸与类型。
+    virtual JsonValue imageInfo(const std::string& /*src*/, const std::string& /*baseDir*/) {
+        return JsonValue::object();
+    }
+
+    /// wx.compressImage：返回压缩后的临时文件路径，空串表示失败。
+    virtual std::string compressImage(const std::string& /*src*/, int /*quality*/,
+                                      const std::string& /*baseDir*/) {
+        return {};
+    }
+
+    /// 电池信息：{level, isCharging}。
+    virtual JsonValue batteryInfo() {
+        JsonValue info = JsonValue::object();
+        info.setMember("level", JsonValue::number(100));
+        info.setMember("isCharging", JsonValue::boolean(true));
+        return info;
+    }
+
+    /// 屏幕亮度（0..1）。没有硬件背光接口时由宿主做软件遮罩降级。
+    virtual void setScreenBrightness(double /*value*/) {}
+    virtual double screenBrightness() { return 1.0; }
+
+    /// 内存告警级别（0 正常，15 最严重）。
+    virtual int memoryWarningLevel() { return 0; }
+    /// 用户按截图键的边沿事件（消费后清除）。
+    virtual bool consumeUserCapture() { return false; }
 };
 
 /// 页面脚本运行时。
@@ -187,7 +253,13 @@ public:
 
     /// 调用页面生命周期；不存在时返回 false。
     bool callLifecycle(const std::string& name, const JsonValue* query = nullptr);
+    /// 带参数派发页面生命周期（onPageScroll / onResize / onTabItemTap 等）。
+    bool dispatchLifecycle(const std::string& name, const JsonValue* arg = nullptr);
+    /// 触发 App 级前后台事件：app.onShow/onHide 与 wx.onAppShow/onAppHide。
+    void dispatchAppEvent(bool show);
     bool hasHandler(const std::string& name) const;
+    /// 记录 JSON 结构错误（供文件系统等复用）。
+    static JsonValue parseJsonSafe(const std::string& text);
 
     /// 触发 bindtap/bindchange/bindinput 等事件。
     bool dispatchEvent(const std::string& handler, const std::string& type,
@@ -282,6 +354,8 @@ private:
     void refreshData();
     void drainJobs();
     std::string exceptionText();
+    /// 把脚本异常分发给 wx.onError / wx.onUnhandledRejection 回调。
+    void reportScriptError(const std::string& message, bool rejection);
     /// QuickJS 的栈上限绑定在创建 context 的线程栈上，换线程执行前必须刷新，
     /// 否则会误报 "InternalError: stack overflow"。
     void syncStackTop();
@@ -403,6 +477,83 @@ private:
     std::vector<JSValue> networkCallbacks;
     std::string lastNetworkType;
     double lastNetworkCheck = 0.0;
+
+    // ---- 扩展接口状态 ----
+    struct RequestState {
+        std::shared_ptr<std::atomic<bool>> cancelled =
+            std::make_shared<std::atomic<bool>>(false);
+        JSValue onHeadersReceived = JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED;
+        JSValue fail = JS_UNDEFINED;
+        JSValue complete = JS_UNDEFINED;
+    };
+    std::map<int, RequestState> requests;
+    int nextRequestId = 1;
+
+    struct DownloadState {
+        std::shared_ptr<std::atomic<bool>> cancelled =
+            std::make_shared<std::atomic<bool>>(false);
+        JSValue onProgressUpdate = JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED;
+        JSValue fail = JS_UNDEFINED;
+        JSValue complete = JS_UNDEFINED;
+    };
+    std::map<int, DownloadState> downloads;
+    int nextDownloadId = 1;
+
+    struct UploadState {
+        std::shared_ptr<std::atomic<bool>> cancelled =
+            std::make_shared<std::atomic<bool>>(false);
+        JSValue onProgressUpdate = JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED;
+        JSValue fail = JS_UNDEFINED;
+        JSValue complete = JS_UNDEFINED;
+    };
+    std::map<int, UploadState> uploads;
+    int nextUploadId = 1;
+
+    std::map<int, JSValue> pendingQueries;
+    int nextQueryId = 1;
+
+    struct PendingImagePick {
+        JSValue success = JS_UNDEFINED;
+        JSValue fail = JS_UNDEFINED;
+        JSValue complete = JS_UNDEFINED;
+    };
+    std::map<int, PendingImagePick> imagePicks;
+    int nextImagePickId = 1;
+
+    struct WorkerState {
+        JSRuntime* runtime = nullptr;
+        JSContext* context = nullptr;
+        JSValue onMessage = JS_UNDEFINED;
+        std::weak_ptr<JsRuntime> owner;
+        int id = 0;
+        ~WorkerState();
+    };
+    std::map<int, std::shared_ptr<WorkerState>> workers;
+    std::map<int, JSValue> workerHandlers;
+    int nextWorkerId = 1;
+
+    std::vector<JSValue> errorCallbacks;
+    std::vector<JSValue> rejectionCallbacks;
+    std::vector<JSValue> appShowCallbacks;
+    std::vector<JSValue> appHideCallbacks;
+    std::vector<JSValue> accelCallbacks;
+    std::vector<JSValue> gyroCallbacks;
+    std::vector<JSValue> captureCallbacks;
+    std::vector<JSValue> memoryCallbacks;
+    bool accelActive = false;
+    double accelInterval = 100.0;
+    double lastAccelPoll = 0.0;
+    bool gyroActive = false;
+    double gyroInterval = 100.0;
+    double lastGyroPoll = 0.0;
+    double lastMemoryPoll = 0.0;
+    double lastCapturePoll = 0.0;
+    bool insideErrorHandler = false;
+    void pollSensors(double now);
+
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 };
 

@@ -114,6 +114,13 @@ struct RenderNode {
     // autofocus：节点出现时把摇杆焦点交给它（弹窗里的默认按钮）。
     bool autoFocus = false;
 
+    // wx.createAnimation 导出的动画数据；animationStart 为播放起点（负值表示已完成）。
+    std::string animationText;
+    double animationStart = -1.0;
+    // movable-view：拖拽方向。
+    bool movable = false;
+    std::string movableDirection = "all";
+
     // scroll-view / swiper
     float scrollOffset = 0.0f;
     float contentHeight = 0.0f;

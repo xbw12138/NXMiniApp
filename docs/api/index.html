@@ -18,8 +18,9 @@
   <main class="content">
     <h1>wx.* API 支持状态</h1>
     <p class="lead">
-      容器向页面注入全局 <code>wx</code> 对象。目前 60 个接口有真实行为，
-      18 个接口以空实现提供兼容。所有异步接口只支持回调风格，不返回 Promise。
+      容器向页面注入全局 <code>wx</code> 对象。常用网络、文件系统、界面交互、图片媒体、
+      设备传感器与 Switch 硬件接口均已提供真实行为；少量接口按空实现兼容。
+      所有异步接口只支持回调风格，不返回 Promise。
     </p>
 
     <div class="warn">
@@ -31,8 +32,9 @@
     <table>
       <thead><tr><th>接口</th><th>参数</th><th>回调</th></tr></thead>
       <tbody>
-        <tr><td><code>wx.request</code></td><td><code>url</code>、<code>method</code>（GET/HEAD/POST/PUT/DELETE/PATCH）、<code>data</code>、<code>header</code>、<code>timeout</code>（毫秒，默认 60000）、<code>responseType</code>（<code>text</code> / <code>arraybuffer</code>）</td><td><code>success({ data, statusCode, header, cookies })</code> / <code>fail({ errMsg, statusCode, data, header })</code> / <code>complete()</code></td></tr>
-        <tr><td><code>wx.downloadFile</code></td><td><code>url</code>、<code>header</code></td><td>下载到小程序私有缓存目录，<code>success({ tempFilePath, statusCode })</code>；<code>tempFilePath</code> 可直接给 <code>&lt;image src&gt;</code>、<code>wx.playVoice</code> 或 canvas 的 <code>drawImage</code>。文件按 URL 哈希命名，重复下载会覆盖，退出小程序不会自动清理</td></tr>
+        <tr><td><code>wx.request</code></td><td><code>url</code>、<code>method</code>（GET/HEAD/POST/PUT/DELETE/PATCH）、<code>data</code>、<code>header</code>、<code>timeout</code>（毫秒，默认 60000）、<code>responseType</code>（<code>text</code> / <code>arraybuffer</code>）</td><td>返回 <code>RequestTask</code>（<code>abort()</code> / <code>onHeadersReceived(cb)</code> / <code>offHeadersReceived()</code>）；<code>success({ data, statusCode, header, cookies })</code> / <code>fail({ errMsg, statusCode, data, header })</code> / <code>complete()</code></td></tr>
+        <tr><td><code>wx.uploadFile</code></td><td><code>url</code>、<code>filePath</code>、<code>name</code>、<code>header</code>、<code>formData</code></td><td>构造 multipart/form-data 上传本地文件，返回 <code>UploadTask</code>（<code>abort()</code> / <code>onProgressUpdate(cb)</code> / <code>offProgressUpdate()</code>）；<code>success({ data, statusCode })</code></td></tr>
+        <tr><td><code>wx.downloadFile</code></td><td><code>url</code>、<code>header</code></td><td>下载到小程序私有缓存目录，返回 <code>DownloadTask</code>（<code>abort()</code> / <code>onProgressUpdate(cb)</code> / <code>offProgressUpdate()</code>）；<code>success({ tempFilePath, statusCode })</code>；<code>tempFilePath</code> 可直接给 <code>&lt;image src&gt;</code>、<code>wx.playVoice</code> 或 canvas 的 <code>drawImage</code>。文件按 URL 哈希命名，重复下载会覆盖，退出小程序不会自动清理</td></tr>
         <tr><td><code>wx.setKeepScreenOn({ keepScreenOn })</code></td><td><code>keepScreenOn</code>：布尔</td><td>阻止播放/游戏过程中系统自动息屏；视频播放和退出小程序时容器会自动释放，脚本无需手动还原</td></tr>
         <tr><td><code>wx.getNetworkType</code></td><td>—</td><td><code>success({ networkType })</code>，值为 <code>wifi</code> / <code>ethernet</code> / <code>none</code></td></tr>
         <tr><td><code>wx.onNetworkStatusChange</code></td><td><code>callback({ isConnected, networkType })</code></td><td>网络类型变化时触发（约 2 秒轮询一次）；<code>wx.offNetworkStatusChange</code> 取消</td></tr>
@@ -147,7 +149,15 @@ wx.media.library({
         <tr><td><code>wx.showLoading</code></td><td><code>title</code></td><td>全屏遮罩，需要手动关闭</td></tr>
         <tr><td><code>wx.hideLoading</code></td><td>—</td><td>关闭 loading</td></tr>
         <tr><td><code>wx.showModal</code></td><td><code>title</code>、<code>content</code>、<code>showCancel</code>、<code>confirmText</code>、<code>cancelText</code></td><td>宿主弹窗；<code>success({ confirm, cancel })</code></td></tr>
+        <tr><td><code>wx.showActionSheet</code></td><td><code>alertText</code>、<code>itemList</code>、<code>itemColor</code></td><td>宿主浮层列表，摇杆上下选择、A 确认、B 取消；<code>success({ tapIndex })</code>，取消走 <code>fail</code></td></tr>
+        <tr><td><code>wx.createSelectorQuery()</code></td><td><code>select</code> / <code>selectAll</code> / <code>selectViewport</code> / <code>in</code></td><td>返回节点查询对象，支持 <code>boundingClientRect</code> / <code>scrollOffset</code> / <code>fields</code> / <code>node</code> / <code>exec</code>；选择器支持 <code>#id</code>、<code>.class</code>、<code>tag</code>、后代与逗号并列</td></tr>
+        <tr><td><code>wx.createAnimation(option)</code></td><td><code>duration</code>、<code>timingFunction</code>、<code>delay</code></td><td>返回动画对象，支持 <code>opacity</code> / <code>translate</code> / <code>scale</code> / <code>rotate</code> 等链式方法、<code>step()</code> 与 <code>export()</code>；渲染层读取节点 <code>animation</code> 属性做插值</td></tr>
+        <tr><td><code>wx.createIntersectionObserver(option)</code></td><td><code>thresholds</code></td><td>返回交叉观察器：<code>relativeTo</code> / <code>relativeToViewport</code> / <code>observe</code> / <code>disconnect</code>，约 100ms 轮询节点可见比例并触发回调</td></tr>
         <tr><td><code>wx.setNavigationBarTitle</code></td><td><code>title</code></td><td>更新页面标题</td></tr>
+        <tr><td><code>wx.setNavigationBarColor</code></td><td><code>backgroundColor</code>、<code>frontColor</code></td><td>记录页面导航栏配色并触发重绘</td></tr>
+        <tr><td><code>wx.pageScrollTo</code></td><td><code>scrollTop</code>、<code>duration</code></td><td>滚动页面主纵向 <code>scroll-view</code>，支持按 duration 缓动</td></tr>
+        <tr><td><code>wx.stopPullDownRefresh</code></td><td>—</td><td>结束下拉刷新状态（配合页面 <code>onPullDownRefresh</code>）</td></tr>
+        <tr><td><code>wx.setPreferredFramesPerSecond</code></td><td><code>fps</code>（15~60）</td><td>记录目标帧率上限</td></tr>
         <tr><td><code>wx.nextTick</code></td><td><code>callback</code></td><td>下一帧执行</td></tr>
         <tr><td><code>wx.vibrateShort</code></td><td><code>type</code>（<code>heavy</code> / <code>medium</code> / <code>light</code>）</td><td>Switch 上复用 borealis 输入层的震动设备（HD 震动，约 180ms 后由主线程清零）；不支持震动的设备静默降级</td></tr>
         <tr><td><code>wx.canIUse</code></td><td><code>schema</code></td><td>按当前已注入能力返回布尔值</td></tr>
@@ -272,6 +282,11 @@ ctx.draw();</code></pre>
       <tbody>
         <tr><td><code>wx.createVideoContext(id)</code></td><td><code>id</code> 对应 <code>&lt;video id="..."&gt;</code></td><td>返回控制器：<code>play()</code> / <code>pause()</code> / <code>stop()</code> / <code>seek(seconds)</code> / <code>requestFullScreen()</code> / <code>exitFullScreen()</code> / <code>setPlaybackRate(rate)</code> / <code>setVolume(0-100)</code> / <code>addSubtitle(url)</code></td></tr>
         <tr><td><code>wx.createInnerAudioContext()</code></td><td>—</td><td>返回音频实例：属性 <code>src</code>、<code>autoplay</code>、<code>loop</code>、<code>volume(0-1)</code>、<code>startTime</code>、只读 <code>duration</code> / <code>currentTime</code> / <code>paused</code>；方法 <code>play()</code> / <code>pause()</code> / <code>stop()</code> / <code>seek(t)</code> / <code>destroy()</code>；事件 <code>onPlay</code> / <code>onPause</code> / <code>onStop</code> / <code>onEnded</code> / <code>onCanplay</code> / <code>onError</code> / <code>onSeeked</code></td></tr>
+        <tr><td><code>wx.getBackgroundAudioManager()</code></td><td>—</td><td>全局后台音频单例，复用内部音频上下文：<code>src</code>（赋值后自动播放）、<code>title</code> / <code>epname</code> / <code>singer</code> / <code>coverImgUrl</code>、<code>play</code> / <code>pause</code> / <code>stop</code> / <code>seek</code>、<code>onPlay</code> / <code>onPause</code> / <code>onStop</code> / <code>onEnded</code> / <code>onTimeUpdate</code> / <code>onCanplay</code> / <code>onError</code> 等事件</td></tr>
+        <tr><td><code>wx.chooseImage</code></td><td><code>count</code>（最多 9）</td><td>在用户目录与缓存目录中列出可用图片，返回 <code>{ tempFilePaths, tempFiles }</code>；当前环境没有相册选择器时按可用图片自动选取</td></tr>
+        <tr><td><code>wx.previewImage</code></td><td><code>urls</code>、<code>current</code></td><td>全屏图片查看器，左右/触屏切换、B 退出</td></tr>
+        <tr><td><code>wx.getImageInfo</code></td><td><code>src</code></td><td>读取本地/包内图片尺寸与类型，<code>success({ width, height, path, type, orientation })</code></td></tr>
+        <tr><td><code>wx.compressImage</code></td><td><code>src</code>、<code>quality</code></td><td>返回压缩后的临时文件路径（无 JPEG 编码器时按原图复制到缓存目录，保证临时路径可用）</td></tr>
       </tbody>
     </table>
 <pre><code>const ctx = wx.createVideoContext('demoVideo');
@@ -346,6 +361,51 @@ wx.miniapp.launch(recent[0].id);</code></pre>
     </table>
     <p>缓存按小程序包隔离，保存在 <code>miniapp/storage/&lt;hash&gt;.json</code>。</p>
 
+    <h2 id="fs">文件系统</h2>
+    <p>
+      <code>wx.getFileSystemManager()</code> 返回文件管理器，<code>wx.env.USER_DATA_PATH</code>
+      与 <code>fs.env.USER_DATA_PATH</code> 指向当前小程序独立的持久目录。所有读写都限制在
+      小程序用户目录、缓存目录与安装包目录内；包目录只读，跨目录或 <code>..</code> 越界会被拒绝。
+    </p>
+    <table>
+      <thead><tr><th>接口</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>fs.readFile / readFileSync</code></td><td>读取文本或二进制；传入 <code>encoding</code>（如 <code>utf8</code>）返回字符串，否则返回 <code>ArrayBuffer</code></td></tr>
+        <tr><td><code>fs.writeFile / writeFileSync</code></td><td>写入字符串或 <code>ArrayBuffer</code>（覆盖）</td></tr>
+        <tr><td><code>fs.appendFile / appendFileSync</code></td><td>追加写入字符串或 <code>ArrayBuffer</code></td></tr>
+        <tr><td><code>fs.mkdir / mkdirSync</code></td><td>创建目录，支持 <code>recursive</code></td></tr>
+        <tr><td><code>fs.readdir / readdirSync</code></td><td>列出目录文件名</td></tr>
+        <tr><td><code>fs.stat / statSync</code></td><td>返回 <code>Stats</code>（<code>size</code>、<code>mode</code>、<code>lastModifiedTime</code>、<code>isFile()</code> / <code>isDirectory()</code>）</td></tr>
+        <tr><td><code>fs.access / accessSync</code></td><td>判断文件或目录是否存在</td></tr>
+        <tr><td><code>fs.unlink / unlinkSync</code></td><td>删除文件</td></tr>
+        <tr><td><code>fs.rmdir / rmdirSync</code></td><td>删除目录，支持 <code>recursive</code></td></tr>
+        <tr><td><code>fs.copyFile / copyFileSync</code></td><td>复制文件（覆盖目标）</td></tr>
+        <tr><td><code>fs.rename / renameSync</code></td><td>重命名/移动文件</td></tr>
+        <tr><td><code>wx.saveFile</code> / <code>wx.getSavedFileList</code> / <code>wx.removeSavedFile</code></td><td>把临时文件保存到用户目录 <code>saved/</code>，查询与删除已保存文件</td></tr>
+        <tr><td><code>wx.getFileInfo</code></td><td>返回文件 <code>size</code></td></tr>
+      </tbody>
+    </table>
+<pre><code>const fs = wx.getFileSystemManager();
+const root = wx.env.USER_DATA_PATH;
+fs.mkdirSync(root + '/notes', true);
+fs.writeFileSync(root + '/notes/a.txt', 'hello', 'utf8');
+console.log(fs.readFileSync(root + '/notes/a.txt', 'utf8'));</code></pre>
+
+    <h2 id="device">设备与事件</h2>
+    <table>
+      <thead><tr><th>接口</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>wx.startAccelerometer</code> / <code>wx.stopAccelerometer</code> / <code>wx.onAccelerometerChange</code> / <code>offAccelerometerChange</code></td><td>基于六轴体感上报加速度（g），<code>interval</code> 支持 <code>game</code> / <code>ui</code> / <code>normal</code> 或毫秒数</td></tr>
+        <tr><td><code>wx.startGyroscope</code> / <code>wx.stopGyroscope</code> / <code>wx.onGyroscopeChange</code> / <code>offGyroscopeChange</code></td><td>上报角速度（rad/s）</td></tr>
+        <tr><td><code>wx.getBatteryInfo</code> / <code>wx.getBatteryInfoSync</code></td><td>读取 Switch 电量百分比与充电状态（<code>psm</code> 服务）</td></tr>
+        <tr><td><code>wx.setScreenBrightness</code> / <code>wx.getScreenBrightness</code></td><td>设置/读取屏幕亮度（0~1）；无硬件背光接口时以软件遮罩降级</td></tr>
+        <tr><td><code>wx.onUserCaptureScreen</code> / <code>offUserCaptureScreen</code></td><td>注册截图键回调；平台未暴露截图键时不会触发</td></tr>
+        <tr><td><code>wx.onMemoryWarning</code> / <code>offMemoryWarning</code></td><td>注册内存告警回调（宿主按内存压力分级触发）</td></tr>
+        <tr><td><code>wx.onError</code> / <code>wx.onUnhandledRejection</code></td><td>脚本异常与未处理 Promise 拒绝回调，同时写入宿主日志</td></tr>
+        <tr><td><code>wx.onAppShow</code> / <code>wx.onAppHide</code></td><td>小程序前后台切换事件</td></tr>
+      </tbody>
+    </table>
+
     <h2 id="route">路由</h2>
     <table>
       <thead><tr><th>接口</th><th>参数</th><th>行为</th></tr></thead>
@@ -354,6 +414,8 @@ wx.miniapp.launch(recent[0].id);</code></pre>
         <tr><td><code>wx.navigateBack</code></td><td><code>delta</code></td><td>出栈并触发 <code>onUnload</code></td></tr>
         <tr><td><code>wx.redirectTo</code></td><td><code>url</code></td><td>替换当前页</td></tr>
         <tr><td><code>wx.reLaunch</code></td><td><code>url</code></td><td>清空页面栈后打开目标页</td></tr>
+        <tr><td><code>wx.switchTab</code></td><td><code>url</code></td><td>跳转到 <code>app.json</code> 的 <code>tabBar</code> 页面（等价 reLaunch），并派发页面 <code>onTabItemTap</code></td></tr>
+        <tr><td><code>app.json</code> 分包</td><td><code>subpackages</code> / <code>subPackages</code></td><td>分包入口页面并入路由声明，路径按 <code>root/page</code> 解析</td></tr>
       </tbody>
     </table>
 <pre><code>wx.navigateTo({ url: '/pages/detail/detail?id=42' });
@@ -391,26 +453,29 @@ Page({
       </tbody>
     </table>
 
-    <h2 id="compat">兼容占位接口</h2>
+    <h2 id="compat">兼容占位与限制</h2>
     <p>以下接口存在但不会产生效果，用于让微信代码平滑运行：</p>
     <p>
-      <code>setNavigationBarColor</code>、<code>showNavigationBarLoading</code>、
-      <code>hideNavigationBarLoading</code>、<code>setKeepScreenOn</code>、
-      <code>setPreferredFramesPerSecond</code>、<code>reportAnalytics</code>、
-      <code>reportEvent</code>、<code>onNetworkStatusChange</code>、
-      <code>onAppShow</code>、<code>onAppHide</code>、<code>onError</code>、
-      <code>onUnhandledRejection</code>、<code>pageScrollTo</code> 及对应的
-      <code>off*</code> 接口。
+      <code>showNavigationBarLoading</code>、<code>hideNavigationBarLoading</code>、
+      <code>reportAnalytics</code>、<code>reportEvent</code>。
+    </p>
+    <p>
+      <code>Component(options)</code> 与 <code>usingComponents</code> 目前只保留接口，
+      自定义组件不会实例化渲染；未知标签会退化为普通 <code>view</code> 容器。
+      <code>cover-view</code> / <code>cover-image</code> 复用 <code>view</code> / <code>image</code>
+      的布局与绘制，<code>movable-area</code> / <code>movable-view</code> 支持触屏拖动。
     </p>
 
     <h2>全局对象</h2>
     <table>
       <thead><tr><th>名称</th><th>说明</th></tr></thead>
       <tbody>
-        <tr><td><code>Page(options)</code></td><td>注册页面，<code>data</code> 与生命周期、方法；可选 <code>onKeyDown</code> 接收手柄按键</td></tr>
+        <tr><td><code>Page(options)</code></td><td>注册页面，<code>data</code> 与生命周期、方法；支持 <code>onLoad</code> / <code>onShow</code> / <code>onReady</code> / <code>onHide</code> / <code>onUnload</code> / <code>onReachBottom</code> / <code>onPullDownRefresh</code> / <code>onPageScroll</code> / <code>onResize</code> / <code>onTabItemTap</code>，可选 <code>onKeyDown</code> 接收手柄按键</td></tr>
         <tr><td><code>App(options)</code></td><td>注册应用级对象，支持 <code>onLaunch</code> / <code>onShow</code> / <code>onHide</code></td></tr>
+        <tr><td><code>Component(options)</code></td><td>保留接口（自定义组件尚未接入渲染管线）</td></tr>
         <tr><td><code>getApp()</code></td><td>返回 App 实例</td></tr>
-        <tr><td><code>getCurrentPages()</code></td><td>返回页面路径数组</td></tr>
+        <tr><td><code>getCurrentPages()</code></td><td>返回页面栈数组，每项含 <code>route</code>、<code>data</code>、<code>options</code></td></tr>
+        <tr><td><code>wx.createWorker(path)</code></td><td>在独立 QuickJS 上下文中加载 worker 脚本，返回 <code>Worker</code> 对象（<code>postMessage</code> / <code>onMessage</code> / <code>terminate</code>）；同线程执行，适合离屏计算</td></tr>
         <tr><td><code>setTimeout / setInterval / clearTimeout / clearInterval</code></td><td>由容器每帧驱动</td></tr>
         <tr><td><code>console.log / info / warn / error</code></td><td>写入宿主日志</td></tr>
       </tbody>

@@ -16,8 +16,11 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <mutex>
@@ -123,6 +126,375 @@ const char* kHelperScript = R"JS(
       ctx['off' + cap] = unlisten(name);
     }
     return ctx;
+  };
+  // FileSystemManager 的 Stats 对象：数值字段 + 三个判断方法。
+  g.__nx_make_stats = function (isFile, isDir, isSymlink, size, mtime) {
+    var stats = {
+      size: Number(size) || 0,
+      mode: isDir ? 16877 : 33188,
+      lastAccessedTime: Number(mtime) || 0,
+      lastModifiedTime: Number(mtime) || 0,
+      isFile: function () { return !!isFile; },
+      isDirectory: function () { return !!isDir; },
+      isSymbolicLink: function () { return !!isSymlink; }
+    };
+    return stats;
+  };
+  // wx.createAnimation：纯 JS 静态动画描述，渲染层读取 animation 属性做插值。
+  g.__nx_make_animation = function (opt) {
+    opt = opt || {};
+    var defaultDuration = opt.duration != null ? Number(opt.duration) : 400;
+    var defaultTiming = opt.timingFunction || 'linear';
+    var defaultDelay = opt.delay != null ? Number(opt.delay) : 0;
+    var stack = [];
+    var current = [];
+    var api = {};
+    function add(type, args) {
+      current.push({ type: type, args: args });
+      return api;
+    }
+    function method(name) {
+      return function () {
+        return add(name, Array.prototype.slice.call(arguments).map(Number));
+      };
+    }
+    var names = ['opacity', 'translate', 'translateX', 'translateY', 'translateZ',
+                 'translate3d', 'scale', 'scaleX', 'scaleY', 'scaleZ', 'scale3d',
+                 'rotate', 'rotateX', 'rotateY', 'rotateZ', 'rotate3d',
+                 'skew', 'skewX', 'skewY', 'matrix', 'matrix3d'];
+    for (var i = 0; i < names.length; i++) api[names[i]] = method(names[i]);
+    var colorNames = ['backgroundColor', 'color', 'borderColor'];
+    for (var j = 0; j < colorNames.length; j++) {
+      (function (name) {
+        api[name] = function (value) { current.push({ type: name, args: [String(value)] }); return api; };
+      })(colorNames[j]);
+    }
+    var sizeNames = ['width', 'height', 'left', 'top', 'right', 'bottom'];
+    for (var k = 0; k < sizeNames.length; k++) {
+      (function (name) {
+        api[name] = function (value) {
+          current.push({ type: name, args: [Number(value) || 0] });
+          return api;
+        };
+      })(sizeNames[k]);
+    }
+    api.step = function (cfg) {
+      cfg = cfg || {};
+      stack.push({
+        animates: current,
+        option: {
+          transformOrigin: cfg.transformOrigin || opt.transformOrigin || '50% 50% 0',
+          transition: {
+            duration: cfg.duration != null ? Number(cfg.duration) : defaultDuration,
+            timingFunction: cfg.timingFunction || defaultTiming,
+            delay: cfg.delay != null ? Number(cfg.delay) : defaultDelay
+          }
+        }
+      });
+      current = [];
+      return api;
+    };
+    api.export = function () {
+      if (current.length) api.step({});
+      var actions = [];
+      for (var s = 0; s < stack.length; s++) {
+        var step = stack[s];
+        var animates = [];
+        for (var a = 0; a < step.animates.length; a++) {
+          animates.push({ type: step.animates[a].type, args: step.animates[a].args.slice() });
+        }
+        actions.push({
+          animates: animates,
+          option: {
+            transformOrigin: step.option.transformOrigin,
+            transition: {
+              duration: step.option.transition.duration,
+              timingFunction: step.option.transition.timingFunction,
+              delay: step.option.transition.delay
+            }
+          }
+        });
+      }
+      return { actions: actions };
+    };
+    return api;
+  };
+  // createSelectorQuery：基于原生节点查询 __nx_query_selector 的顺序执行外壳。
+  function mergeFieldNames(a, b) {
+    if (!a) return b;
+    if (a.indexOf(b) < 0) return a + ',' + b;
+    return a;
+  }
+  function pickRect(src) {
+    if (!src) return null;
+    return {
+      id: src.id || '', dataset: src.dataset || {},
+      left: src.left || 0, top: src.top || 0, right: src.right || 0, bottom: src.bottom || 0,
+      width: src.width || 0, height: src.height || 0
+    };
+  }
+  function pickScroll(src) {
+    if (!src) return null;
+    return {
+      id: src.id || '', dataset: src.dataset || {},
+      scrollTop: src.scrollTop || 0, scrollLeft: src.scrollLeft || 0
+    };
+  }
+  function pickFields(src, fields) {
+    if (!src) return null;
+    var out = {};
+    if (!fields) return pickRect(src);
+    if (fields.id) out.id = src.id || '';
+    if (fields.dataset) out.dataset = src.dataset || {};
+    if (fields.rect || fields.size) {
+      out.left = src.left || 0; out.top = src.top || 0;
+      out.right = src.right || 0; out.bottom = src.bottom || 0;
+      out.width = src.width || 0; out.height = src.height || 0;
+    }
+    if (fields.scrollOffset) {
+      out.scrollTop = src.scrollTop || 0; out.scrollLeft = src.scrollLeft || 0;
+    }
+    if (fields.node) out.node = out;
+    if (fields.size) out.name = src.name || '';
+    return out;
+  }
+  g.__nx_make_query = function () {
+    var tasks = [];
+    function makeNode(item) {
+      var node = {};
+      node.boundingClientRect = function (cb) {
+        item.fields = mergeFieldNames(item.fields, 'rect');
+        item.cbs.push({ kind: 'rect', fn: cb });
+        return node;
+      };
+      node.scrollOffset = function (cb) {
+        item.fields = mergeFieldNames(item.fields, 'scroll');
+        item.cbs.push({ kind: 'scroll', fn: cb });
+        return node;
+      };
+      node.fields = function (fields, cb) {
+        item.fields = mergeFieldNames(item.fields, 'all');
+        item.cbs.push({ kind: 'fields', fn: cb, fields: fields || {} });
+        return node;
+      };
+      node.node = function (cb) {
+        item.fields = mergeFieldNames(item.fields, 'all');
+        item.cbs.push({ kind: 'fields', fn: cb, fields: { id: true, dataset: true, rect: true, size: true, scrollOffset: true } });
+        return node;
+      };
+      node.context = function () { return node; };
+      return node;
+    }
+    var query = {
+      in: function () { return query; },
+      select: function (selector) {
+        var item = { selector: String(selector || ''), all: false, fields: '', cbs: [] };
+        tasks.push(item);
+        return makeNode(item);
+      },
+      selectAll: function (selector) {
+        var item = { selector: String(selector || ''), all: true, fields: '', cbs: [] };
+        tasks.push(item);
+        return makeNode(item);
+      },
+      selectViewport: function () {
+        var item = { selector: '__viewport__', all: false, fields: 'rect', cbs: [] };
+        tasks.push(item);
+        return makeNode(item);
+      },
+      exec: function (cb) {
+        var index = 0;
+        function next() {
+          if (index >= tasks.length) {
+            if (typeof cb === 'function') cb();
+            return;
+          }
+          var item = tasks[index++];
+          __nx_query_selector(item.selector, !!item.all, function (list) {
+            list = list || [];
+            var single = list.length ? list[0] : null;
+            for (var c = 0; c < item.cbs.length; c++) {
+              var entry = item.cbs[c];
+              if (typeof entry.fn !== 'function') continue;
+              if (item.all) {
+                var arr = [];
+                for (var i = 0; i < list.length; i++) {
+                  if (entry.kind === 'rect') arr.push(pickRect(list[i]));
+                  else if (entry.kind === 'scroll') arr.push(pickScroll(list[i]));
+                  else arr.push(pickFields(list[i], entry.fields));
+                }
+                entry.fn.call(query, arr);
+              } else {
+                if (entry.kind === 'rect') entry.fn.call(query, pickRect(single));
+                else if (entry.kind === 'scroll') entry.fn.call(query, pickScroll(single));
+                else entry.fn.call(query, pickFields(single, entry.fields));
+              }
+            }
+            next();
+          });
+        }
+        next();
+        return query;
+      }
+    };
+    return query;
+  };
+  // wx.createIntersectionObserver：用 selector 查询轮询实现，回调字段与微信一致。
+  g.__nx_make_intersection_observer = function (opt) {
+    opt = opt || {};
+    var thresholds = opt.thresholds == null ? [0] : opt.thresholds;
+    if (!Array.isArray(thresholds)) thresholds = [Number(thresholds) || 0];
+    var relative = null;
+    var targets = [];
+    var timer = null;
+    var lastTick = 0;
+    function doCheck() {
+      if (typeof wx === 'undefined' || !wx.createSelectorQuery) return;
+      var q = wx.createSelectorQuery();
+      if (relative) q.select(relative).boundingClientRect();
+      for (var i = 0; i < targets.length; i++) {
+        q.select(targets[i].selector).boundingClientRect();
+      }
+      q.exec(function (res) {
+        res = res || [];
+        var base = relative ? res[0] : null;
+        var offset = relative ? 1 : 0;
+        if (!base && typeof wx.getWindowInfo === 'function') {
+          var info = wx.getWindowInfo() || {};
+          base = { left: 0, top: 0, width: info.windowWidth || 1280, height: info.windowHeight || 720 };
+          if (base.width && !base.right) {
+            base.right = base.width; base.bottom = base.height;
+          }
+        }
+        if (!base) return;
+        var baseRect = { id: '', dataset: {}, left: base.left || 0, top: base.top || 0,
+                         right: base.right || 0, bottom: base.bottom || 0,
+                         width: base.width || 0, height: base.height || 0 };
+        for (var i = 0; i < targets.length; i++) {
+          var target = targets[i];
+          var rect = pickRect(res[i + offset]);
+          var ratio = 0;
+          var inter = null;
+          if (rect && rect.width > 0 && rect.height > 0) {
+            var left = Math.max(rect.left, baseRect.left);
+            var top = Math.max(rect.top, baseRect.top);
+            var right = Math.min(rect.right, baseRect.right);
+            var bottom = Math.min(rect.bottom, baseRect.bottom);
+            var w = Math.max(0, right - left);
+            var h = Math.max(0, bottom - top);
+            inter = { left: left, top: top, right: right, bottom: bottom, width: w, height: h };
+            ratio = (w * h) / (rect.width * rect.height);
+            if (ratio > 1) ratio = 1;
+          }
+          var prev = target.ratio;
+          var crossed = false;
+          if (prev === null) {
+            crossed = true;
+          } else if (Math.abs(ratio - prev) > 1e-6) {
+            for (var t = 0; t < thresholds.length; t++) {
+              var th = thresholds[t];
+              if ((prev < th && ratio >= th) || (prev > th && ratio <= th)) {
+                crossed = true;
+                break;
+              }
+            }
+          }
+          if (crossed) {
+            target.ratio = ratio;
+            if (typeof target.fn === 'function') {
+              try {
+                target.fn({
+                  id: rect ? rect.id : '',
+                  dataset: rect ? rect.dataset : {},
+                  intersectionRatio: ratio,
+                  intersectionRect: inter || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 },
+                  boundingClientRect: rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 },
+                  relativeRect: baseRect,
+                  time: Date.now()
+                });
+              } catch (e) {}
+            }
+          } else if (target.ratio !== null) {
+            target.ratio = ratio;
+          }
+        }
+      });
+    }
+    var observer = {
+      relativeTo: function (selector, margins) { relative = String(selector || ''); return observer; },
+      relativeToViewport: function (margins) { relative = null; return observer; },
+      observe: function (selector, cb) {
+        targets.push({ selector: String(selector || ''), fn: cb, ratio: null });
+        if (!timer) {
+          timer = setInterval(doCheck, 100);
+          setTimeout(doCheck, 0);
+        }
+        return observer;
+      },
+      disconnect: function () {
+        if (timer) { clearInterval(timer); timer = null; }
+        targets = [];
+      }
+    };
+    return observer;
+  };
+  // wx.getBackgroundAudioManager：复用内部音频上下文，全局单例。
+  g.__nx_make_bgm = function () {
+    if (g.__nx_bgm) return g.__nx_bgm;
+    var ctx = null;
+    function ensure() {
+      if (!ctx) {
+        ctx = (typeof wx !== 'undefined' && wx.createInnerAudioContext)
+          ? wx.createInnerAudioContext()
+          : null;
+      }
+      return ctx;
+    }
+    var bgm = {
+      _src: '', title: '', epname: '', singer: '', coverImgUrl: '', startTime: 0, loop: false,
+      protocol: 'http'
+    };
+    Object.defineProperty(bgm, 'src', {
+      enumerable: true,
+      get: function () { return bgm._src; },
+      set: function (v) {
+        bgm._src = v == null ? '' : String(v);
+        var c = ensure();
+        if (!c) return;
+        c.src = bgm._src;
+        if (bgm._src) { try { c.play(); } catch (e) {} }
+      }
+    });
+    Object.defineProperty(bgm, 'duration', { get: function () { var c = ensure(); return c ? c.duration : 0; } });
+    Object.defineProperty(bgm, 'currentTime', {
+      get: function () { var c = ensure(); return c ? c.currentTime : 0; },
+      set: function (v) { var c = ensure(); if (c) c.seek(Number(v) || 0); }
+    });
+    Object.defineProperty(bgm, 'paused', { get: function () { var c = ensure(); return c ? c.paused : true; } });
+    bgm.play = function () { var c = ensure(); if (c) c.play(); };
+    bgm.pause = function () { var c = ensure(); if (c) c.pause(); };
+    bgm.stop = function () { var c = ensure(); if (c) c.stop(); };
+    bgm.seek = function (t) { var c = ensure(); if (c) c.seek(Number(t) || 0); };
+    var events = ['Play', 'Pause', 'Stop', 'Ended', 'Canplay', 'Error', 'Seeked', 'TimeUpdate'];
+    function wrap(base) {
+      bgm['on' + base] = function (fn) {
+        var c = ensure();
+        if (c && typeof c['on' + base] === 'function') {
+          c['on' + base](function () { if (typeof fn === 'function') fn({}); });
+        }
+        return bgm;
+      };
+      bgm['off' + base] = function () {
+        var c = ensure();
+        if (c && typeof c['off' + base] === 'function') c['off' + base]();
+        return bgm;
+      };
+    }
+    for (var i = 0; i < events.length; i++) wrap(events[i]);
+    bgm.onNext = function () { return bgm; };
+    bgm.onPrev = function () { return bgm; };
+    g.__nx_bgm = bgm;
+    return bgm;
   };
 })(this);
 )JS";
@@ -291,6 +663,117 @@ struct JsRuntime::WsClient {
     ~WsClient() { stop(); }
 };
 
+JsRuntime::WorkerState::~WorkerState() {
+    if (context) {
+        if (!JS_IsUndefined(onMessage)) JS_FreeValue(context, onMessage);
+        JS_FreeContext(context);
+        context = nullptr;
+    }
+    if (runtime) {
+        JS_FreeRuntime(runtime);
+        runtime = nullptr;
+    }
+}
+
+namespace {
+
+struct SandboxRoots {
+    std::string user;
+    std::string cache;
+    std::string package;
+};
+
+std::string fsNormalize(const std::string& path) {
+    std::error_code ec;
+    std::filesystem::path p = std::filesystem::absolute(path, ec);
+    if (ec) p = std::filesystem::path(path);
+    std::string text = p.lexically_normal().generic_string();
+    while (text.size() > 1 && text.back() == '/') text.pop_back();
+    return text;
+}
+
+bool fsWithin(const std::string& root, const std::string& path) {
+    if (root.empty() || path.empty()) return false;
+    if (path == root) return true;
+    if (path.size() <= root.size()) return false;
+    return path.compare(0, root.size(), root) == 0 && path[root.size()] == '/';
+}
+
+SandboxRoots makeSandboxRoots(JsRuntimeHost* host, const std::string& packageDir) {
+    SandboxRoots roots;
+    if (host) {
+        roots.user = host->userDataDir();
+        roots.cache = host->cacheDir();
+    }
+    if (!roots.user.empty()) roots.user = fsNormalize(roots.user);
+    if (!roots.cache.empty()) roots.cache = fsNormalize(roots.cache);
+    if (!packageDir.empty()) roots.package = fsNormalize(packageDir);
+    return roots;
+}
+
+bool resolveSandboxPath(const SandboxRoots& roots, std::string raw, bool write,
+                        std::string& resolved, std::string& error) {
+    if (raw.empty()) {
+        error = "empty path";
+        return false;
+    }
+    if (raw.rfind("wxfile://usr", 0) == 0) {
+        raw = roots.user + raw.substr(12);
+    } else if (raw.rfind("wxfile://", 0) == 0) {
+        std::string rest = raw.substr(9);
+        while (!rest.empty() && rest.front() == '/') rest.erase(rest.begin());
+        raw = (roots.cache.empty() ? roots.user : roots.cache) + "/" + rest;
+    }
+    std::filesystem::path p(raw);
+    if (p.is_relative()) p = std::filesystem::path(roots.user) / p;
+    const std::string norm = fsNormalize(p.string());
+    const bool inUser = fsWithin(roots.user, norm);
+    const bool inCache = fsWithin(roots.cache, norm);
+    const bool inPackage = fsWithin(roots.package, norm);
+    if (!inUser && !inCache && !inPackage) {
+        error = "permission denied";
+        return false;
+    }
+    if (write && inPackage) {
+        error = "permission denied";
+        return false;
+    }
+    resolved = norm;
+    return true;
+}
+
+bool readFileBytes(const std::string& path, std::string& out) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return false;
+    out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    return true;
+}
+
+bool writeFileBytes(const std::string& path, const char* data, size_t size, bool append) {
+    std::ofstream file(path, std::ios::binary | (append ? std::ios::app : std::ios::trunc));
+    if (!file) return false;
+    if (size) file.write(data, static_cast<std::streamsize>(size));
+    return static_cast<bool>(file);
+}
+
+double fileMtimeMs(const std::string& path) {
+    std::error_code ec;
+    auto ft = std::filesystem::last_write_time(path, ec);
+    if (ec) return 0.0;
+    auto sctp = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+        ft - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
+    return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   sctp.time_since_epoch())
+                                   .count());
+}
+
+std::string dirNameOf(const std::string& path) {
+    const size_t slash = path.find_last_of('/');
+    return slash == std::string::npos ? std::string() : path.substr(0, slash);
+}
+
+}  // namespace
+
 struct RuntimeBridge {
     static JsRuntime* self(JSContext* ctx) {
         return static_cast<JsRuntime*>(JS_GetContextOpaque(ctx));
@@ -299,7 +782,8 @@ struct RuntimeBridge {
     static void logException(JsRuntime* runtime, const std::string& where) {
         if (!runtime || !runtime->context) return;
         const std::string text = runtime->exceptionText();
-        brls::Logger::error("miniapp js [{}]: {}", where, text);
+        (void)where;
+        runtime->reportScriptError(text, false);
     }
 
     static void invoke(JsRuntime* runtime, JSValue fn, JSValue thisValue, int argc,
@@ -344,7 +828,49 @@ struct RuntimeBridge {
     }
 
     static JSValue jsGetCurrentPages(JSContext* ctx, JSValueConst, int, JSValueConst*) {
-        return JS_NewArray(ctx);
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_NewArray(ctx);
+        JsonValue stack = runtime->host->pageStack();
+        JSValue array = JS_NewArray(ctx);
+        if (!stack.isArray()) return array;
+        const auto& items = stack.asArray();
+        bool hasCurrent = false;
+        for (size_t i = 0; i < items.size(); ++i) {
+            const JsonValue& entry = items[i];
+            const JsonValue* route = entry.find("route");
+            const JsonValue* data = entry.find("data");
+            const std::string routeText =
+                route && route->isString() ? route->asString() : std::string();
+            JSValue pageObj = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, pageObj, "route",
+                              JS_NewString(ctx, routeText.c_str()));
+            JS_SetPropertyStr(ctx, pageObj, "__route__",
+                              JS_NewString(ctx, routeText.c_str()));
+            JSValue dataValue = data ? runtime->valueFromJson(*data) : JS_NewObject(ctx);
+            if (routeText == runtime->pagePath) {
+                hasCurrent = true;
+                if (i + 1 == items.size()) {
+                    JS_FreeValue(ctx, dataValue);
+                    dataValue = runtime->valueFromJson(runtime->dataCopy());
+                }
+            }
+            JS_SetPropertyStr(ctx, pageObj, "data", dataValue);
+            JS_SetPropertyStr(ctx, pageObj, "options", JS_NewObject(ctx));
+            JS_SetPropertyUint32(ctx, array, static_cast<uint32_t>(i), pageObj);
+        }
+        // onLoad 阶段页面还没被宿主压栈，getCurrentPages 也需要包含当前页。
+        if (!hasCurrent) {
+            JSValue pageObj = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, pageObj, "route",
+                              JS_NewString(ctx, runtime->pagePath.c_str()));
+            JS_SetPropertyStr(ctx, pageObj, "__route__",
+                              JS_NewString(ctx, runtime->pagePath.c_str()));
+            JS_SetPropertyStr(ctx, pageObj, "data",
+                              runtime->valueFromJson(runtime->dataCopy()));
+            JS_SetPropertyStr(ctx, pageObj, "options", JS_NewObject(ctx));
+            JS_SetPropertyUint32(ctx, array, static_cast<uint32_t>(items.size()), pageObj);
+        }
+        return array;
     }
 
     static JSValue jsSetData(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -975,30 +1501,51 @@ struct RuntimeBridge {
             headers["Content-Type"] = "application/json";
         }
 
-        JSValue successDup = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success)
-                                                         : JS_UNDEFINED;
-        JSValue failDup = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
-        JSValue completeDup = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
-                                                           : JS_UNDEFINED;
+        const int requestId = runtime->nextRequestId++;
+        JsRuntime::RequestState state;
+        state.success = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success) : JS_UNDEFINED;
+        state.fail = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
+        state.complete = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
+                                                      : JS_UNDEFINED;
+        auto cancelled = state.cancelled;
+        runtime->requests[requestId] = std::move(state);
+
         std::weak_ptr<bool> weak = runtime->alive;
         // 回调可能晚于页面销毁才返回，投递前用 weak_ptr 确认 runtime 还在。
         std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
 
         runtime->host->httpRequest(
             method, url, headers, body, timeoutMs,
-            [runtime, weak, rtWeak, successDup, failDup, completeDup, responseType](
+            [runtime, weak, rtWeak, requestId, responseType](
                 bool transportOk, int status, const std::string& responseBody,
                 const std::map<std::string, std::string>& responseHeaders,
                 const std::map<std::string, std::string>& responseCookies,
                 const std::string& responseError) {
                 auto rt = rtWeak.lock();
                 if (!rt) return;
-                rt->postToScript([runtime, weak, successDup, failDup, completeDup, transportOk,
+                rt->postToScript([runtime, weak, requestId, transportOk,
                             status, responseBody, responseHeaders, responseCookies,
                             responseError, responseType]() {
                     auto token = weak.lock();
                     if (!token || !*token || !runtime->context) return;
+                    auto it = runtime->requests.find(requestId);
+                    if (it == runtime->requests.end()) return;
+                    JsRuntime::RequestState st = it->second;
+                    runtime->requests.erase(it);
                     JSContext* ctx = runtime->context;
+                    if (st.cancelled->load()) {
+                        JSValue failed = JS_NewObject(ctx);
+                        JS_SetPropertyStr(ctx, failed, "errMsg",
+                                          JS_NewString(ctx, "request:fail abort"));
+                        invoke(runtime, st.fail, runtime->page, 1, &failed);
+                        invoke(runtime, st.complete, runtime->page, 0, nullptr);
+                        JS_FreeValue(ctx, failed);
+                        JS_FreeValue(ctx, st.onHeadersReceived);
+                        JS_FreeValue(ctx, st.success);
+                        JS_FreeValue(ctx, st.fail);
+                        JS_FreeValue(ctx, st.complete);
+                        return;
+                    }
                     JSValue result = JS_NewObject(ctx);
                     JS_SetPropertyStr(ctx, result, "statusCode", JS_NewInt32(ctx, status));
                     JSValue responseData = JS_UNDEFINED;
@@ -1025,10 +1572,19 @@ struct RuntimeBridge {
                                       makeStringMap(ctx, responseHeaders));
                     JS_SetPropertyStr(ctx, result, "cookies",
                                       makeStringMap(ctx, responseCookies));
+                    if (JS_IsFunction(ctx, st.onHeadersReceived)) {
+                        JSValue headers = JS_NewObject(ctx);
+                        JS_SetPropertyStr(ctx, headers, "header",
+                                          makeStringMap(ctx, responseHeaders));
+                        JS_SetPropertyStr(ctx, headers, "statusCode",
+                                          JS_NewInt32(ctx, status));
+                        invoke(runtime, st.onHeadersReceived, runtime->page, 1, &headers);
+                        JS_FreeValue(ctx, headers);
+                    }
                     // 微信语义：只要拿到了 HTTP 响应（含 4xx/5xx）就走 success，
                     // 脚本按 statusCode 自行判断；fail 只在网络层失败时触发。
                     if (transportOk) {
-                        invoke(runtime, successDup, runtime->page, 1, &result);
+                        invoke(runtime, st.success, runtime->page, 1, &result);
                     } else {
                         std::string errMsg = "request:fail";
                         if (!responseError.empty()) errMsg += " " + responseError;
@@ -1041,16 +1597,39 @@ struct RuntimeBridge {
                         JS_SetPropertyStr(ctx, failed, "statusCode", JS_NewInt32(ctx, status));
                         JS_SetPropertyStr(ctx, failed, "data", failData);
                         JS_SetPropertyStr(ctx, failed, "header", failHeader);
-                        invoke(runtime, failDup, runtime->page, 1, &failed);
+                        invoke(runtime, st.fail, runtime->page, 1, &failed);
                         JS_FreeValue(ctx, failed);
                     }
-                    invoke(runtime, completeDup, runtime->page, 1, &result);
+                    invoke(runtime, st.complete, runtime->page, 1, &result);
                     JS_FreeValue(ctx, result);
-                    JS_FreeValue(ctx, successDup);
-                    JS_FreeValue(ctx, failDup);
-                    JS_FreeValue(ctx, completeDup);
+                    JS_FreeValue(ctx, st.onHeadersReceived);
+                    JS_FreeValue(ctx, st.success);
+                    JS_FreeValue(ctx, st.fail);
+                    JS_FreeValue(ctx, st.complete);
                 });
             });
+        (void)cancelled;
+
+        JSValue task = JS_NewObject(ctx);
+        JSValue idValue = JS_NewInt32(ctx, requestId);
+        struct Entry {
+            const char* name;
+            const char* action;
+            int length;
+        };
+        static const Entry entries[] = {
+            {"abort", "abort", 0},
+            {"onHeadersReceived", "onHeaders", 1},
+            {"offHeadersReceived", "offHeaders", 0},
+        };
+        for (const auto& entry : entries) {
+            JSValue data[2] = {idValue, JS_NewString(ctx, entry.action)};
+            JS_SetPropertyStr(
+                ctx, task, entry.name,
+                JS_NewCFunctionData(ctx, wxRequestTaskAction, entry.length, 0, 2, data));
+            JS_FreeValue(ctx, data[1]);
+        }
+        JS_FreeValue(ctx, idValue);
 
         JS_FreeValue(ctx, urlValue);
         JS_FreeValue(ctx, methodValue);
@@ -1061,6 +1640,41 @@ struct RuntimeBridge {
         JS_FreeValue(ctx, complete);
         JS_FreeValue(ctx, timeoutValue);
         JS_FreeValue(ctx, responseTypeValue);
+        return task;
+    }
+
+    static JSValue wxRequestTaskAction(JSContext* ctx, JSValueConst, int argc,
+                                       JSValueConst* argv, int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        int id = 0;
+        JS_ToInt32(ctx, &id, data[0]);
+        const std::string action = toStd(ctx, data[1]);
+        auto it = runtime->requests.find(id);
+        if (it == runtime->requests.end()) return JS_UNDEFINED;
+        auto& state = it->second;
+        if (action == "abort") {
+            state.cancelled->store(true);
+            JsRuntime::RequestState st = state;
+            runtime->requests.erase(it);
+            JSValue failed = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, failed, "errMsg", JS_NewString(ctx, "request:fail abort"));
+            invoke(runtime, st.fail, runtime->page, 1, &failed);
+            invoke(runtime, st.complete, runtime->page, 0, nullptr);
+            JS_FreeValue(ctx, failed);
+            JS_FreeValue(ctx, st.onHeadersReceived);
+            JS_FreeValue(ctx, st.success);
+            JS_FreeValue(ctx, st.fail);
+            JS_FreeValue(ctx, st.complete);
+        } else if (action == "onHeaders") {
+            if (argc > 0 && JS_IsFunction(ctx, argv[0])) {
+                JS_FreeValue(ctx, state.onHeadersReceived);
+                state.onHeadersReceived = JS_DupValue(ctx, argv[0]);
+            }
+        } else if (action == "offHeaders") {
+            JS_FreeValue(ctx, state.onHeadersReceived);
+            state.onHeadersReceived = JS_UNDEFINED;
+        }
         return JS_UNDEFINED;
     }
 
@@ -1612,11 +2226,13 @@ struct RuntimeBridge {
             }
         }
 
-        JSValue successDup = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success)
-                                                         : JS_UNDEFINED;
-        JSValue failDup = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
-        JSValue completeDup = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
-                                                           : JS_UNDEFINED;
+        const int downloadId = runtime->nextDownloadId++;
+        JsRuntime::DownloadState state;
+        state.success = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success) : JS_UNDEFINED;
+        state.fail = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
+        state.complete = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
+                                                      : JS_UNDEFINED;
+        runtime->downloads[downloadId] = std::move(state);
 
         // 落盘文件名：URL 最后一段 + 全量地址的哈希，避免不同站点同名文件互撞。
         std::string name = url;
@@ -1638,7 +2254,7 @@ struct RuntimeBridge {
 
         runtime->host->httpRequest(
             "GET", url, headers, "", 60000,
-            [runtime, weak, rtWeak, path, successDup, failDup, completeDup](
+            [runtime, weak, rtWeak, path, downloadId](
                 bool transportOk, int status, const std::string& body,
                 const std::map<std::string, std::string>&,
                 const std::map<std::string, std::string>&,
@@ -1659,34 +2275,1807 @@ struct RuntimeBridge {
                     }
                     if (!out) failure = "downloadFile:fail cannot write " + path;
                 }
+                const double totalBytes = static_cast<double>(body.size());
 
                 auto rt = rtWeak.lock();
                 if (!rt) return;
-                rt->postToScript([runtime, weak, path, status, failure, successDup,
-                                  failDup, completeDup]() {
+                rt->postToScript([runtime, weak, path, status, failure, downloadId,
+                                  totalBytes]() {
                     auto token = weak.lock();
                     if (!token || !*token || !runtime->context) return;
+                    auto it = runtime->downloads.find(downloadId);
+                    if (it == runtime->downloads.end()) return;
+                    JsRuntime::DownloadState st = it->second;
+                    runtime->downloads.erase(it);
                     JSContext* ctx = runtime->context;
+                    if (st.cancelled->load()) {
+                        JSValue failed = JS_NewObject(ctx);
+                        JS_SetPropertyStr(ctx, failed, "errMsg",
+                                          JS_NewString(ctx, "downloadFile:fail abort"));
+                        invoke(runtime, st.fail, runtime->page, 1, &failed);
+                        invoke(runtime, st.complete, runtime->page, 0, nullptr);
+                        JS_FreeValue(ctx, failed);
+                        JS_FreeValue(ctx, st.onProgressUpdate);
+                        JS_FreeValue(ctx, st.success);
+                        JS_FreeValue(ctx, st.fail);
+                        JS_FreeValue(ctx, st.complete);
+                        return;
+                    }
                     if (!failure.empty()) {
                         JSValue failed = JS_NewObject(ctx);
                         JS_SetPropertyStr(ctx, failed, "errMsg",
                                           JS_NewString(ctx, failure.c_str()));
-                        invoke(runtime, failDup, runtime->page, 1, &failed);
-                        invoke(runtime, completeDup, runtime->page, 1, &failed);
+                        invoke(runtime, st.fail, runtime->page, 1, &failed);
+                        invoke(runtime, st.complete, runtime->page, 1, &failed);
                         JS_FreeValue(ctx, failed);
-                        return;
+                    } else {
+                        if (JS_IsFunction(ctx, st.onProgressUpdate)) {
+                            JSValue progress = JS_NewObject(ctx);
+                            JS_SetPropertyStr(ctx, progress, "progress",
+                                              JS_NewFloat64(ctx, 100.0));
+                            JS_SetPropertyStr(ctx, progress, "totalBytesWritten",
+                                              JS_NewFloat64(ctx, totalBytes));
+                            JS_SetPropertyStr(ctx, progress, "totalBytesExpectedToWrite",
+                                              JS_NewFloat64(ctx, totalBytes));
+                            invoke(runtime, st.onProgressUpdate, runtime->page, 1, &progress);
+                            JS_FreeValue(ctx, progress);
+                        }
+                        JSValue result = JS_NewObject(ctx);
+                        JS_SetPropertyStr(ctx, result, "tempFilePath",
+                                          JS_NewString(ctx, path.c_str()));
+                        JS_SetPropertyStr(ctx, result, "statusCode",
+                                          JS_NewInt32(ctx, status));
+                        invoke(runtime, st.success, runtime->page, 1, &result);
+                        invoke(runtime, st.complete, runtime->page, 1, &result);
+                        JS_FreeValue(ctx, result);
                     }
+                    JS_FreeValue(ctx, st.onProgressUpdate);
+                    JS_FreeValue(ctx, st.success);
+                    JS_FreeValue(ctx, st.fail);
+                    JS_FreeValue(ctx, st.complete);
+                });
+            });
+
+        JSValue task = JS_NewObject(ctx);
+        JSValue idValue = JS_NewInt32(ctx, downloadId);
+        struct Entry {
+            const char* name;
+            const char* action;
+            int length;
+        };
+        static const Entry entries[] = {
+            {"abort", "abort", 0},
+            {"onProgressUpdate", "onProgress", 1},
+            {"offProgressUpdate", "offProgress", 0},
+        };
+        for (const auto& entry : entries) {
+            JSValue data[2] = {idValue, JS_NewString(ctx, entry.action)};
+            JS_SetPropertyStr(
+                ctx, task, entry.name,
+                JS_NewCFunctionData(ctx, wxDownloadTaskAction, entry.length, 0, 2, data));
+            JS_FreeValue(ctx, data[1]);
+        }
+        JS_FreeValue(ctx, idValue);
+        JS_FreeValue(ctx, urlValue);
+        JS_FreeValue(ctx, headerValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return task;
+    }
+
+    static JSValue wxDownloadTaskAction(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv, int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        int id = 0;
+        JS_ToInt32(ctx, &id, data[0]);
+        const std::string action = toStd(ctx, data[1]);
+        auto it = runtime->downloads.find(id);
+        if (it == runtime->downloads.end()) return JS_UNDEFINED;
+        auto& state = it->second;
+        if (action == "abort") {
+            state.cancelled->store(true);
+            JsRuntime::DownloadState st = state;
+            runtime->downloads.erase(it);
+            JSValue failed = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, failed, "errMsg",
+                              JS_NewString(ctx, "downloadFile:fail abort"));
+            invoke(runtime, st.fail, runtime->page, 1, &failed);
+            invoke(runtime, st.complete, runtime->page, 0, nullptr);
+            JS_FreeValue(ctx, failed);
+            JS_FreeValue(ctx, st.onProgressUpdate);
+            JS_FreeValue(ctx, st.success);
+            JS_FreeValue(ctx, st.fail);
+            JS_FreeValue(ctx, st.complete);
+        } else if (action == "onProgress") {
+            if (argc > 0 && JS_IsFunction(ctx, argv[0])) {
+                JS_FreeValue(ctx, state.onProgressUpdate);
+                state.onProgressUpdate = JS_DupValue(ctx, argv[0]);
+            }
+        } else if (action == "offProgress") {
+            JS_FreeValue(ctx, state.onProgressUpdate);
+            state.onProgressUpdate = JS_UNDEFINED;
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGetFileSystemManager(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        JSValue global = JS_GetGlobalObject(ctx);
+        JSValue fm = JS_GetPropertyStr(ctx, global, "__nx_fsm");
+        JS_FreeValue(ctx, global);
+        if (JS_IsUndefined(fm)) {
+            JS_FreeValue(ctx, fm);
+            return JS_NewObject(ctx);
+        }
+        return fm;
+    }
+
+    // ---- 通用参数辅助 ----
+
+    static std::string stringArg(JSContext* ctx, JSValueConst value) {
+        return JS_IsString(value) ? toStd(ctx, value) : std::string();
+    }
+
+    static bool readDataArg(JSContext* ctx, JSValueConst value, std::string& out) {
+        if (JS_IsString(value)) {
+            out = toStd(ctx, value);
+            return true;
+        }
+        size_t len = 0;
+        const uint8_t* buffer = JS_GetArrayBuffer(ctx, &len, value);
+        if (buffer) {
+            out.assign(reinterpret_cast<const char*>(buffer), len);
+            return true;
+        }
+        if (JS_IsObject(value)) {
+            size_t offset = 0;
+            size_t length = 0;
+            size_t bytesPerElement = 0;
+            JSValue arrayBuffer = JS_GetTypedArrayBuffer(ctx, value, &offset, &length,
+                                                          &bytesPerElement);
+            if (!JS_IsException(arrayBuffer)) {
+                const uint8_t* data = JS_GetArrayBuffer(ctx, &len, arrayBuffer);
+                if (data && offset <= len) {
+                    size_t available = std::min(length * (bytesPerElement ? bytesPerElement : 1),
+                                                len - offset);
+                    out.assign(reinterpret_cast<const char*>(data + offset), available);
+                    JS_FreeValue(ctx, arrayBuffer);
+                    return true;
+                }
+                JS_FreeValue(ctx, arrayBuffer);
+            } else {
+                JSValue exception = JS_GetException(ctx);
+                JS_FreeValue(ctx, exception);
+            }
+        }
+        return false;
+    }
+
+    static JSValue makeStats(JSContext* ctx, bool isFile, bool isDir, bool isSymlink,
+                             double size, double mtime) {
+        JSValue global = JS_GetGlobalObject(ctx);
+        JSValue factory = JS_GetPropertyStr(ctx, global, "__nx_make_stats");
+        JSValue args[5] = {
+            JS_NewBool(ctx, isFile), JS_NewBool(ctx, isDir), JS_NewBool(ctx, isSymlink),
+            JS_NewFloat64(ctx, size), JS_NewFloat64(ctx, mtime)};
+        JSValue result = JS_Call(ctx, factory, JS_UNDEFINED, 5, args);
+        for (auto& arg : args) JS_FreeValue(ctx, arg);
+        JS_FreeValue(ctx, factory);
+        JS_FreeValue(ctx, global);
+        if (JS_IsException(result)) {
+            JSValue exception = JS_GetException(ctx);
+            JS_FreeValue(ctx, exception);
+            return JS_NewObject(ctx);
+        }
+        return result;
+    }
+
+    // ---- ActionSheet ----
+
+    static JSValue wxShowActionSheet(JSContext* ctx, JSValueConst, int argc,
+                                     JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue listValue = JS_GetPropertyStr(ctx, argv[0], "itemList");
+        JSValue alertValue = JS_GetPropertyStr(ctx, argv[0], "alertText");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+
+        std::vector<std::string> items;
+        if (JS_IsArray(ctx, listValue)) {
+            JSValue lengthValue = JS_GetPropertyStr(ctx, listValue, "length");
+            int32_t length = 0;
+            JS_ToInt32(ctx, &length, lengthValue);
+            JS_FreeValue(ctx, lengthValue);
+            for (int32_t i = 0; i < length && i < 6; ++i) {
+                JSValue item = JS_GetPropertyUint32(ctx, listValue, static_cast<uint32_t>(i));
+                items.push_back(toStd(ctx, item));
+                JS_FreeValue(ctx, item);
+            }
+        }
+        const std::string alertText = stringArg(ctx, alertValue);
+        JSValue successDup = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success)
+                                                         : JS_UNDEFINED;
+        JSValue failDup = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
+        JSValue completeDup = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
+                                                           : JS_UNDEFINED;
+        std::weak_ptr<bool> weak = runtime->alive;
+        std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
+        runtime->host->showActionSheet(
+            alertText, items,
+            [runtime, weak, rtWeak, successDup, failDup, completeDup](int index) {
+                auto rt = rtWeak.lock();
+                if (!rt) return;
+                rt->postToScript([runtime, weak, successDup, failDup, completeDup, index]() {
+                    auto token = weak.lock();
+                    if (!token || !*token || !runtime->context) return;
+                    JSContext* ctx = runtime->context;
                     JSValue result = JS_NewObject(ctx);
-                    JS_SetPropertyStr(ctx, result, "tempFilePath",
-                                      JS_NewString(ctx, path.c_str()));
-                    JS_SetPropertyStr(ctx, result, "statusCode",
-                                      JS_NewInt32(ctx, status));
-                    invoke(runtime, successDup, runtime->page, 1, &result);
+                    if (index >= 0) {
+                        JS_SetPropertyStr(ctx, result, "tapIndex", JS_NewInt32(ctx, index));
+                        invoke(runtime, successDup, runtime->page, 1, &result);
+                    } else {
+                        JS_SetPropertyStr(ctx, result, "errMsg",
+                                          JS_NewString(ctx, "showActionSheet:fail cancel"));
+                        invoke(runtime, failDup, runtime->page, 1, &result);
+                    }
                     invoke(runtime, completeDup, runtime->page, 1, &result);
                     JS_FreeValue(ctx, result);
+                    JS_FreeValue(ctx, successDup);
+                    JS_FreeValue(ctx, failDup);
+                    JS_FreeValue(ctx, completeDup);
+                });
+            });
+        JS_FreeValue(ctx, listValue);
+        JS_FreeValue(ctx, alertValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    // ---- 上传 ----
+
+    static JSValue wxUploadFile(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue urlValue = JS_GetPropertyStr(ctx, argv[0], "url");
+        JSValue pathValue = JS_GetPropertyStr(ctx, argv[0], "filePath");
+        JSValue nameValue = JS_GetPropertyStr(ctx, argv[0], "name");
+        JSValue headerValue = JS_GetPropertyStr(ctx, argv[0], "header");
+        JSValue formValue = JS_GetPropertyStr(ctx, argv[0], "formData");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+
+        const std::string url = stringArg(ctx, urlValue);
+        const std::string filePath = stringArg(ctx, pathValue);
+        std::string fieldName = stringArg(ctx, nameValue);
+        if (fieldName.empty()) fieldName = "file";
+
+        const int uploadId = runtime->nextUploadId++;
+        JsRuntime::UploadState state;
+        state.success = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success) : JS_UNDEFINED;
+        state.fail = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
+        state.complete = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
+                                                      : JS_UNDEFINED;
+        runtime->uploads[uploadId] = std::move(state);
+
+        SandboxRoots roots = makeSandboxRoots(runtime->host, runtime->packageDir);
+        std::string resolved, error;
+        std::string fileBytes;
+        if (!resolveSandboxPath(roots, filePath, false, resolved, error) ||
+            !readFileBytes(resolved, fileBytes)) {
+            auto rt = runtime->weak_from_this().lock();
+            if (rt) {
+                rt->postToScript([runtime, uploadId, error = error.empty() ? "cannot read file"
+                                                                         : error]() {
+                    auto it = runtime->uploads.find(uploadId);
+                    if (it == runtime->uploads.end() || !runtime->context) return;
+                    JSContext* ctx = runtime->context;
+                    JsRuntime::UploadState st = it->second;
+                    runtime->uploads.erase(it);
+                    JSValue failed = JS_NewObject(ctx);
+                    JS_SetPropertyStr(ctx, failed, "errMsg",
+                                      JS_NewString(ctx, ("uploadFile:fail " + error).c_str()));
+                    invoke(runtime, st.fail, runtime->page, 1, &failed);
+                    invoke(runtime, st.complete, runtime->page, 1, &failed);
+                    JS_FreeValue(ctx, failed);
+                    JS_FreeValue(ctx, st.onProgressUpdate);
+                    JS_FreeValue(ctx, st.success);
+                    JS_FreeValue(ctx, st.fail);
+                    JS_FreeValue(ctx, st.complete);
+                });
+            }
+            JS_FreeValue(ctx, urlValue);
+            JS_FreeValue(ctx, pathValue);
+            JS_FreeValue(ctx, nameValue);
+            JS_FreeValue(ctx, headerValue);
+            JS_FreeValue(ctx, formValue);
+            JS_FreeValue(ctx, success);
+            JS_FreeValue(ctx, fail);
+            JS_FreeValue(ctx, complete);
+            return JS_UNDEFINED;
+        }
+
+        std::map<std::string, std::string> headers;
+        bool ok = false;
+        if (!JS_IsUndefined(headerValue) && !JS_IsNull(headerValue)) {
+            std::string headerText = runtime->serializeJs(headerValue, &ok);
+            if (ok) {
+                JsonValue headerJson = parseJson(headerText);
+                for (const auto& entry : headerJson.asObject()) {
+                    headers[entry.first] = scalarText(entry.second);
+                }
+            }
+        }
+        const std::string boundary =
+            "----NXMiniAppBoundary" +
+            std::to_string(static_cast<unsigned long long>(nowMilliseconds()));
+        std::string body;
+        if (!JS_IsUndefined(formValue) && !JS_IsNull(formValue)) {
+            std::string formText = runtime->serializeJs(formValue, &ok);
+            if (ok) {
+                JsonValue formJson = parseJson(formText);
+                for (const auto& entry : formJson.asObject()) {
+                    body += "--" + boundary + "\r\n";
+                    body += "Content-Disposition: form-data; name=\"" + entry.first + "\"\r\n\r\n";
+                    body += scalarText(entry.second) + "\r\n";
+                }
+            }
+        }
+        std::string fileName = filePath;
+        const size_t slash = fileName.find_last_of('/');
+        if (slash != std::string::npos) fileName = fileName.substr(slash + 1);
+        if (fileName.empty()) fileName = "file";
+        body += "--" + boundary + "\r\n";
+        body += "Content-Disposition: form-data; name=\"" + fieldName + "\"; filename=\"" +
+                fileName + "\"\r\n";
+        body += "Content-Type: application/octet-stream\r\n\r\n";
+        body += fileBytes;
+        body += "\r\n--" + boundary + "--\r\n";
+        headers["Content-Type"] = "multipart/form-data; boundary=" + boundary;
+
+        std::weak_ptr<bool> weak = runtime->alive;
+        std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
+        runtime->host->httpRequest(
+            "POST", url, headers, body, 60000,
+            [runtime, weak, rtWeak, uploadId, totalBytes = body.size()](
+                bool transportOk, int status, const std::string& responseBody,
+                const std::map<std::string, std::string>&,
+                const std::map<std::string, std::string>&,
+                const std::string& responseError) {
+                auto rt = rtWeak.lock();
+                if (!rt) return;
+                rt->postToScript([runtime, weak, uploadId, transportOk, status, responseBody,
+                                  responseError, totalBytes]() {
+                    auto token = weak.lock();
+                    if (!token || !*token || !runtime->context) return;
+                    auto it = runtime->uploads.find(uploadId);
+                    if (it == runtime->uploads.end()) return;
+                    JsRuntime::UploadState st = it->second;
+                    runtime->uploads.erase(it);
+                    JSContext* ctx = runtime->context;
+                    if (st.cancelled->load()) {
+                        JSValue failed = JS_NewObject(ctx);
+                        JS_SetPropertyStr(ctx, failed, "errMsg",
+                                          JS_NewString(ctx, "uploadFile:fail abort"));
+                        invoke(runtime, st.fail, runtime->page, 1, &failed);
+                        invoke(runtime, st.complete, runtime->page, 0, nullptr);
+                        JS_FreeValue(ctx, failed);
+                        JS_FreeValue(ctx, st.onProgressUpdate);
+                        JS_FreeValue(ctx, st.success);
+                        JS_FreeValue(ctx, st.fail);
+                        JS_FreeValue(ctx, st.complete);
+                        return;
+                    }
+                    if (JS_IsFunction(ctx, st.onProgressUpdate)) {
+                        JSValue progress = JS_NewObject(ctx);
+                        JS_SetPropertyStr(ctx, progress, "progress", JS_NewFloat64(ctx, 100.0));
+                        JS_SetPropertyStr(ctx, progress, "totalBytesSent",
+                                          JS_NewFloat64(ctx, static_cast<double>(totalBytes)));
+                        JS_SetPropertyStr(ctx, progress, "totalBytesExpectedToSend",
+                                          JS_NewFloat64(ctx, static_cast<double>(totalBytes)));
+                        invoke(runtime, st.onProgressUpdate, runtime->page, 1, &progress);
+                        JS_FreeValue(ctx, progress);
+                    }
+                    JSValue result = JS_NewObject(ctx);
+                    if (transportOk && status >= 200 && status < 300) {
+                        JS_SetPropertyStr(ctx, result, "data",
+                                          JS_NewString(ctx, responseBody.c_str()));
+                        JS_SetPropertyStr(ctx, result, "statusCode",
+                                          JS_NewInt32(ctx, status));
+                        invoke(runtime, st.success, runtime->page, 1, &result);
+                    } else {
+                        std::string errMsg = "uploadFile:fail";
+                        if (!transportOk) {
+                            if (!responseError.empty()) errMsg += " " + responseError;
+                        } else {
+                            errMsg += " http " + std::to_string(status);
+                        }
+                        JS_SetPropertyStr(ctx, result, "errMsg",
+                                          JS_NewString(ctx, errMsg.c_str()));
+                        JS_SetPropertyStr(ctx, result, "statusCode",
+                                          JS_NewInt32(ctx, status));
+                        invoke(runtime, st.fail, runtime->page, 1, &result);
+                    }
+                    invoke(runtime, st.complete, runtime->page, 1, &result);
+                    JS_FreeValue(ctx, result);
+                    JS_FreeValue(ctx, st.onProgressUpdate);
+                    JS_FreeValue(ctx, st.success);
+                    JS_FreeValue(ctx, st.fail);
+                    JS_FreeValue(ctx, st.complete);
+                });
+            });
+
+        JSValue task = JS_NewObject(ctx);
+        JSValue idValue = JS_NewInt32(ctx, uploadId);
+        struct Entry {
+            const char* name;
+            const char* action;
+            int length;
+        };
+        static const Entry entries[] = {
+            {"abort", "abort", 0},
+            {"onProgressUpdate", "onProgress", 1},
+            {"offProgressUpdate", "offProgress", 0},
+        };
+        for (const auto& entry : entries) {
+            JSValue data[2] = {idValue, JS_NewString(ctx, entry.action)};
+            JS_SetPropertyStr(
+                ctx, task, entry.name,
+                JS_NewCFunctionData(ctx, wxUploadTaskAction, entry.length, 0, 2, data));
+            JS_FreeValue(ctx, data[1]);
+        }
+        JS_FreeValue(ctx, idValue);
+        JS_FreeValue(ctx, urlValue);
+        JS_FreeValue(ctx, pathValue);
+        JS_FreeValue(ctx, nameValue);
+        JS_FreeValue(ctx, headerValue);
+        JS_FreeValue(ctx, formValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return task;
+    }
+
+    static JSValue wxUploadTaskAction(JSContext* ctx, JSValueConst, int argc,
+                                      JSValueConst* argv, int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        int id = 0;
+        JS_ToInt32(ctx, &id, data[0]);
+        const std::string action = toStd(ctx, data[1]);
+        auto it = runtime->uploads.find(id);
+        if (it == runtime->uploads.end()) return JS_UNDEFINED;
+        auto& state = it->second;
+        if (action == "abort") {
+            state.cancelled->store(true);
+            JsRuntime::UploadState st = state;
+            runtime->uploads.erase(it);
+            JSValue failed = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, failed, "errMsg",
+                              JS_NewString(ctx, "uploadFile:fail abort"));
+            invoke(runtime, st.fail, runtime->page, 1, &failed);
+            invoke(runtime, st.complete, runtime->page, 0, nullptr);
+            JS_FreeValue(ctx, failed);
+            JS_FreeValue(ctx, st.onProgressUpdate);
+            JS_FreeValue(ctx, st.success);
+            JS_FreeValue(ctx, st.fail);
+            JS_FreeValue(ctx, st.complete);
+        } else if (action == "onProgress") {
+            if (argc > 0 && JS_IsFunction(ctx, argv[0])) {
+                JS_FreeValue(ctx, state.onProgressUpdate);
+                state.onProgressUpdate = JS_DupValue(ctx, argv[0]);
+            }
+        } else if (action == "offProgress") {
+            JS_FreeValue(ctx, state.onProgressUpdate);
+            state.onProgressUpdate = JS_UNDEFINED;
+        }
+        return JS_UNDEFINED;
+    }
+
+    // ---- 文件系统 ----
+
+    static JSValue wxFsCall(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                            int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        const std::string op = toStd(ctx, data[0]);
+        const bool sync = toStd(ctx, data[1]) == "sync";
+        SandboxRoots roots = makeSandboxRoots(runtime->host, runtime->packageDir);
+
+        std::string rawPath, otherPath, encoding, dataBytes;
+        bool recursive = false;
+        bool isBinaryData = false;
+        JSValue success = JS_UNDEFINED, fail = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (sync) {
+            if (argc > 0) rawPath = stringArg(ctx, argv[0]);
+            if (op == "writeFile" || op == "appendFile") {
+                if (argc > 1) isBinaryData = readDataArg(ctx, argv[1], dataBytes);
+                if (argc > 2) encoding = stringArg(ctx, argv[2]);
+            } else if (op == "readFile") {
+                if (argc > 1) encoding = stringArg(ctx, argv[1]);
+            } else if (op == "mkdir" || op == "rmdir") {
+                if (argc > 1) recursive = boolArg(ctx, argv[1], false);
+            } else if (op == "copyFile" || op == "rename") {
+                if (argc > 1) otherPath = stringArg(ctx, argv[1]);
+            }
+        } else if (argc > 0 && JS_IsObject(argv[0])) {
+            auto getStr = [&](const char* key) {
+                JSValue value = JS_GetPropertyStr(ctx, argv[0], key);
+                std::string text = stringArg(ctx, value);
+                JS_FreeValue(ctx, value);
+                return text;
+            };
+            if (op == "copyFile") {
+                rawPath = getStr("srcPath");
+                otherPath = getStr("destPath");
+            } else if (op == "rename") {
+                rawPath = getStr("oldPath");
+                otherPath = getStr("newPath");
+            } else if (op == "mkdir" || op == "readdir" || op == "rmdir") {
+                rawPath = getStr("dirPath");
+                if (rawPath.empty()) rawPath = getStr("filePath");
+            } else {
+                rawPath = getStr("filePath");
+                if (rawPath.empty()) rawPath = getStr("path");
+            }
+            encoding = getStr("encoding");
+            JSValue dataValue = JS_GetPropertyStr(ctx, argv[0], "data");
+            if (!JS_IsUndefined(dataValue) && !JS_IsNull(dataValue)) {
+                isBinaryData = readDataArg(ctx, dataValue, dataBytes);
+            }
+            JS_FreeValue(ctx, dataValue);
+            JSValue recursiveValue = JS_GetPropertyStr(ctx, argv[0], "recursive");
+            recursive = boolArg(ctx, recursiveValue, false);
+            JS_FreeValue(ctx, recursiveValue);
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+
+        auto finish = [&](bool ok, const std::string& error, JSValue result) -> JSValue {
+            if (sync) {
+                if (!ok) {
+                    if (!JS_IsUndefined(result)) JS_FreeValue(ctx, result);
+                    return JS_ThrowInternalError(ctx, "%s:fail %s", op.c_str(), error.c_str());
+                }
+                return result;
+            }
+            JSValue failed = JS_NewObject(ctx);
+            if (!ok) {
+                JS_SetPropertyStr(ctx, failed, "errMsg",
+                                  JS_NewString(ctx,
+                                               (op + ":fail " + error).c_str()));
+            }
+            if (ok) {
+                if (JS_IsUndefined(result)) {
+                    JSValue arg = JS_NewObject(ctx);
+                    invoke(runtime, success, runtime->page, 1, &arg);
+                    invoke(runtime, complete, runtime->page, 1, &arg);
+                    JS_FreeValue(ctx, arg);
+                } else {
+                    invoke(runtime, success, runtime->page, 1, &result);
+                    invoke(runtime, complete, runtime->page, 1, &result);
+                }
+            } else {
+                invoke(runtime, fail, runtime->page, 1, &failed);
+                invoke(runtime, complete, runtime->page, 1, &failed);
+            }
+            JS_FreeValue(ctx, failed);
+            if (!JS_IsUndefined(result)) JS_FreeValue(ctx, result);
+            JS_FreeValue(ctx, success);
+            JS_FreeValue(ctx, fail);
+            JS_FreeValue(ctx, complete);
+            return JS_UNDEFINED;
+        };
+
+        if (rawPath.empty()) return finish(false, "empty path", JS_UNDEFINED);
+        bool needOther = op == "copyFile" || op == "rename";
+        bool writeOp = op == "writeFile" || op == "appendFile" || op == "mkdir" ||
+                       op == "unlink" || op == "rmdir" || needOther;
+        std::string resolved, error;
+        bool readFromPackageAllowed = true;
+        (void)readFromPackageAllowed;
+        if (!resolveSandboxPath(roots, rawPath, writeOp && !needOther, resolved, error)) {
+            return finish(false, error, JS_UNDEFINED);
+        }
+        if (op == "rename") {
+            // 重命名需要同时删除源文件，不能只读。
+            if (!resolveSandboxPath(roots, rawPath, true, resolved, error)) {
+                return finish(false, error, JS_UNDEFINED);
+            }
+        }
+        std::string resolvedOther;
+        if (needOther) {
+            if (!resolveSandboxPath(roots, otherPath, true, resolvedOther, error)) {
+                return finish(false, error, JS_UNDEFINED);
+            }
+        }
+
+        std::error_code ec;
+        if (op == "readFile") {
+            std::string bytes;
+            if (!readFileBytes(resolved, bytes)) {
+                return finish(false, "no such file or directory", JS_UNDEFINED);
+            }
+            JSValue dataValue = JS_UNDEFINED;
+            if (sync) {
+                if (encoding.empty() || encoding == "binary") {
+                    dataValue = JS_NewArrayBufferCopy(
+                        ctx, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+                } else {
+                    dataValue = JS_NewStringLen(ctx, bytes.data(), bytes.size());
+                }
+                return finish(true, error, dataValue);
+            }
+            dataValue = (encoding.empty() || encoding == "binary")
+                            ? JS_NewArrayBufferCopy(
+                                  ctx, reinterpret_cast<const uint8_t*>(bytes.data()),
+                                  bytes.size())
+                            : JS_NewStringLen(ctx, bytes.data(), bytes.size());
+            JSValue result = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, result, "data", dataValue);
+            return finish(true, error, result);
+        }
+        if (op == "writeFile" || op == "appendFile") {
+            if (!isBinaryData) {
+                return finish(false, "invalid data", JS_UNDEFINED);
+            }
+            if (!writeFileBytes(resolved, dataBytes.data(), dataBytes.size(),
+                                op == "appendFile")) {
+                return finish(false, "write failed", JS_UNDEFINED);
+            }
+            return finish(true, error, JS_UNDEFINED);
+        }
+        if (op == "mkdir") {
+            if (std::filesystem::exists(resolved, ec)) {
+                if (recursive) return finish(true, error, JS_UNDEFINED);
+                return finish(false, "file already exists", JS_UNDEFINED);
+            }
+            if (recursive) {
+                std::filesystem::create_directories(resolved, ec);
+            } else {
+                std::filesystem::create_directory(resolved, ec);
+            }
+            if (ec) return finish(false, ec.message(), JS_UNDEFINED);
+            return finish(true, error, JS_UNDEFINED);
+        }
+        if (op == "readdir") {
+            if (!std::filesystem::is_directory(resolved, ec)) {
+                return finish(false, "not a directory", JS_UNDEFINED);
+            }
+            std::vector<std::string> names;
+            for (const auto& entry : std::filesystem::directory_iterator(resolved, ec)) {
+                if (ec) break;
+                names.push_back(entry.path().filename().string());
+            }
+            if (ec) return finish(false, ec.message(), JS_UNDEFINED);
+            if (sync) {
+                JSValue array = JS_NewArray(ctx);
+                for (size_t i = 0; i < names.size(); ++i) {
+                    JS_SetPropertyUint32(ctx, array, static_cast<uint32_t>(i),
+                                         JS_NewString(ctx, names[i].c_str()));
+                }
+                return finish(true, error, array);
+            }
+            JSValue files = JS_NewArray(ctx);
+            for (size_t i = 0; i < names.size(); ++i) {
+                JS_SetPropertyUint32(ctx, files, static_cast<uint32_t>(i),
+                                     JS_NewString(ctx, names[i].c_str()));
+            }
+            JSValue result = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, result, "files", files);
+            return finish(true, error, result);
+        }
+        if (op == "unlink") {
+            if (!std::filesystem::is_regular_file(resolved, ec) &&
+                !std::filesystem::is_symlink(resolved, ec)) {
+                return finish(false, "no such file", JS_UNDEFINED);
+            }
+            std::filesystem::remove(resolved, ec);
+            if (ec) return finish(false, ec.message(), JS_UNDEFINED);
+            return finish(true, error, JS_UNDEFINED);
+        }
+        if (op == "rmdir") {
+            if (!std::filesystem::is_directory(resolved, ec)) {
+                return finish(false, "not a directory", JS_UNDEFINED);
+            }
+            if (recursive) {
+                std::filesystem::remove_all(resolved, ec);
+            } else {
+                std::filesystem::remove(resolved, ec);
+            }
+            if (ec) return finish(false, ec.message(), JS_UNDEFINED);
+            return finish(true, error, JS_UNDEFINED);
+        }
+        if (op == "stat") {
+            auto status = std::filesystem::symlink_status(resolved, ec);
+            if (ec || status.type() == std::filesystem::file_type::not_found) {
+                return finish(false, "no such file or directory", JS_UNDEFINED);
+            }
+            const bool isDir = std::filesystem::is_directory(status);
+            const bool isFile = std::filesystem::is_regular_file(status);
+            const bool isSymlink = std::filesystem::is_symlink(status);
+            std::uintmax_t size = isFile ? std::filesystem::file_size(resolved, ec) : 0;
+            const double mtime = fileMtimeMs(resolved);
+            JSValue stats = makeStats(ctx, isFile, isDir, isSymlink,
+                                      static_cast<double>(size), mtime);
+            if (sync) return finish(true, error, stats);
+            JSValue result = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, result, "stats", stats);
+            return finish(true, error, result);
+        }
+        if (op == "access") {
+            if (!std::filesystem::exists(resolved, ec)) {
+                return finish(false, "no such file or directory", JS_UNDEFINED);
+            }
+            return finish(true, error, JS_UNDEFINED);
+        }
+        if (op == "copyFile") {
+            if (!std::filesystem::exists(resolved, ec)) {
+                return finish(false, "no such file or directory", JS_UNDEFINED);
+            }
+            const auto parent = std::filesystem::path(resolvedOther).parent_path();
+            if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+            ec.clear();
+            std::filesystem::copy_file(resolved, resolvedOther,
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            if (ec) return finish(false, ec.message(), JS_UNDEFINED);
+            return finish(true, error, JS_UNDEFINED);
+        }
+        if (op == "rename") {
+            if (!std::filesystem::exists(resolved, ec)) {
+                return finish(false, "no such file or directory", JS_UNDEFINED);
+            }
+            const auto parent = std::filesystem::path(resolvedOther).parent_path();
+            if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+            ec.clear();
+            std::filesystem::rename(resolved, resolvedOther, ec);
+            if (ec) return finish(false, ec.message(), JS_UNDEFINED);
+            return finish(true, error, JS_UNDEFINED);
+        }
+        return finish(false, "unsupported operation", JS_UNDEFINED);
+    }
+
+    // ---- 顶层文件接口：saveFile / getSavedFileList / removeSavedFile / getFileInfo ----
+
+    static std::string savedFilesDir(JsRuntime* runtime) {
+        SandboxRoots roots = makeSandboxRoots(runtime->host, runtime->packageDir);
+        if (roots.user.empty()) return {};
+        std::string dir = roots.user + "/saved";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        return dir;
+    }
+
+    static JSValue wxSaveFile(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue pathValue = JS_GetPropertyStr(ctx, argv[0], "tempFilePath");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        const std::string tempPath = stringArg(ctx, pathValue);
+        SandboxRoots roots = makeSandboxRoots(runtime->host, runtime->packageDir);
+        std::string resolved, error;
+        std::string savedPath, failure;
+        if (!resolveSandboxPath(roots, tempPath, false, resolved, error)) {
+            failure = "saveFile:fail " + error;
+        } else if (!std::filesystem::exists(resolved)) {
+            failure = "saveFile:fail no such file or directory";
+        } else {
+            const std::string dir = savedFilesDir(runtime);
+            if (dir.empty()) {
+                failure = "saveFile:fail no user data dir";
+            } else {
+                std::string base = std::filesystem::path(resolved).filename().string();
+                if (base.empty()) base = "file";
+                char hash[32];
+                std::snprintf(hash, sizeof(hash), "%016llx",
+                              static_cast<unsigned long long>(
+                                  std::hash<std::string>{}(resolved + tempPath)));
+                savedPath = dir + "/" + hash + "-" + base;
+                std::error_code ec;
+                std::filesystem::copy_file(resolved, savedPath,
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+                if (ec) failure = "saveFile:fail " + ec.message();
+            }
+        }
+        JSValue result = JS_NewObject(ctx);
+        if (failure.empty()) {
+            JS_SetPropertyStr(ctx, result, "savedFilePath",
+                              JS_NewString(ctx, savedPath.c_str()));
+            invoke(runtime, success, runtime->page, 1, &result);
+        } else {
+            JS_SetPropertyStr(ctx, result, "errMsg", JS_NewString(ctx, failure.c_str()));
+            invoke(runtime, fail, runtime->page, 1, &result);
+        }
+        invoke(runtime, complete, runtime->page, 1, &result);
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, pathValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGetSavedFileList(JSContext* ctx, JSValueConst, int argc,
+                                      JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED, fail = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        JSValue list = JS_NewArray(ctx);
+        const std::string dir = savedFilesDir(runtime);
+        if (!dir.empty()) {
+            std::error_code ec;
+            uint32_t index = 0;
+            for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+                if (ec || !entry.is_regular_file()) continue;
+                const std::string path = entry.path().generic_string();
+                std::error_code sizeError;
+                const auto size = entry.file_size(sizeError);
+                JSValue item = JS_NewObject(ctx);
+                JS_SetPropertyStr(ctx, item, "filePath",
+                                  JS_NewString(ctx, path.c_str()));
+                JS_SetPropertyStr(ctx, item, "size",
+                                  JS_NewFloat64(ctx, static_cast<double>(size)));
+                JS_SetPropertyStr(ctx, item, "createTime",
+                                  JS_NewFloat64(ctx, fileMtimeMs(path) / 1000.0));
+                JS_SetPropertyUint32(ctx, list, index++, item);
+            }
+        }
+        JSValue result = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, result, "fileList", list);
+        invoke(runtime, success, runtime->page, 1, &result);
+        invoke(runtime, complete, runtime->page, 1, &result);
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxRemoveSavedFile(JSContext* ctx, JSValueConst, int argc,
+                                     JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue pathValue = JS_GetPropertyStr(ctx, argv[0], "filePath");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        const std::string filePath = stringArg(ctx, pathValue);
+        SandboxRoots roots = makeSandboxRoots(runtime->host, runtime->packageDir);
+        const std::string savedDir = fsWithin(roots.user, roots.user) && !roots.user.empty()
+                                         ? roots.user + "/saved"
+                                         : std::string();
+        std::string resolved, error;
+        std::string failure;
+        if (!resolveSandboxPath(roots, filePath, true, resolved, error)) {
+            failure = "removeSavedFile:fail " + error;
+        } else if (!savedDir.empty() && !fsWithin(fsNormalize(savedDir), resolved)) {
+            failure = "removeSavedFile:fail not a saved file";
+        } else {
+            std::error_code ec;
+            if (!std::filesystem::remove(resolved, ec)) {
+                failure = "removeSavedFile:fail no such file";
+            }
+        }
+        JSValue result = JS_NewObject(ctx);
+        if (failure.empty()) {
+            invoke(runtime, success, runtime->page, 1, &result);
+        } else {
+            JS_SetPropertyStr(ctx, result, "errMsg", JS_NewString(ctx, failure.c_str()));
+            invoke(runtime, fail, runtime->page, 1, &result);
+        }
+        invoke(runtime, complete, runtime->page, 1, &result);
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, pathValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGetFileInfo(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue pathValue = JS_GetPropertyStr(ctx, argv[0], "filePath");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        const std::string filePath = stringArg(ctx, pathValue);
+        SandboxRoots roots = makeSandboxRoots(runtime->host, runtime->packageDir);
+        std::string resolved, error;
+        std::string failure;
+        std::uintmax_t size = 0;
+        if (!resolveSandboxPath(roots, filePath, false, resolved, error)) {
+            failure = "getFileInfo:fail " + error;
+        } else {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(resolved, ec)) {
+                failure = "getFileInfo:fail no such file";
+            } else {
+                size = std::filesystem::file_size(resolved, ec);
+                if (ec) failure = "getFileInfo:fail " + ec.message();
+            }
+        }
+        JSValue result = JS_NewObject(ctx);
+        if (failure.empty()) {
+            JS_SetPropertyStr(ctx, result, "size",
+                              JS_NewFloat64(ctx, static_cast<double>(size)));
+            invoke(runtime, success, runtime->page, 1, &result);
+        } else {
+            JS_SetPropertyStr(ctx, result, "errMsg", JS_NewString(ctx, failure.c_str()));
+            invoke(runtime, fail, runtime->page, 1, &result);
+        }
+        invoke(runtime, complete, runtime->page, 1, &result);
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, pathValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    // ---- 通用 JS 工厂与事件回调 ----
+
+    static JSValue callGlobalFactory(JSContext* ctx, const char* name, int argc,
+                                     JSValueConst* argv) {
+        JSValue global = JS_GetGlobalObject(ctx);
+        JSValue factory = JS_GetPropertyStr(ctx, global, name);
+        JSValue result = JS_UNDEFINED;
+        if (JS_IsFunction(ctx, factory)) {
+            result = JS_Call(ctx, factory, JS_UNDEFINED, argc, argv);
+            if (JS_IsException(result)) {
+                JSValue exception = JS_GetException(ctx);
+                JS_FreeValue(ctx, exception);
+                result = JS_UNDEFINED;
+            }
+        }
+        JS_FreeValue(ctx, factory);
+        JS_FreeValue(ctx, global);
+        return result;
+    }
+
+    static void addEventHandler(JSContext* ctx, std::vector<JSValue>& list, int argc,
+                                JSValueConst* argv) {
+        if (argc > 0 && JS_IsFunction(ctx, argv[0])) {
+            list.push_back(JS_DupValue(ctx, argv[0]));
+        }
+    }
+
+    static void removeEventHandler(JSContext* ctx, std::vector<JSValue>& list, int argc,
+                                   JSValueConst* argv) {
+        if (argc <= 0 || !JS_IsFunction(ctx, argv[0])) {
+            for (JSValue fn : list) JS_FreeValue(ctx, fn);
+            list.clear();
+            return;
+        }
+        for (auto it = list.begin(); it != list.end(); ++it) {
+            if (JS_VALUE_GET_PTR(*it) == JS_VALUE_GET_PTR(argv[0])) {
+                JS_FreeValue(ctx, *it);
+                list.erase(it);
+                break;
+            }
+        }
+    }
+
+    // ---- 选择器查询 ----
+
+    static JSValue wxCreateSelectorQuery(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        return callGlobalFactory(ctx, "__nx_make_query", 0, nullptr);
+    }
+
+    static JSValue wxQuerySelectorNative(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        const std::string selector = argc > 0 ? stringArg(ctx, argv[0]) : std::string();
+        const bool all = argc > 1 && boolArg(ctx, argv[1], false);
+        JSValue callback = JS_UNDEFINED;
+        if (argc > 2 && JS_IsFunction(ctx, argv[2])) {
+            callback = JS_DupValue(ctx, argv[2]);
+        }
+        const int queryId = runtime->nextQueryId++;
+        if (!JS_IsUndefined(callback)) runtime->pendingQueries[queryId] = callback;
+        std::weak_ptr<bool> weak = runtime->alive;
+        std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
+        runtime->host->queryNodes(
+            selector, all,
+            [runtime, weak, rtWeak, queryId](const JsonValue& result) {
+                auto rt = rtWeak.lock();
+                if (!rt) return;
+                rt->postToScript([runtime, weak, queryId, result]() {
+                    auto token = weak.lock();
+                    if (!token || !*token || !runtime->context) return;
+                    auto it = runtime->pendingQueries.find(queryId);
+                    if (it == runtime->pendingQueries.end()) return;
+                    JSValue cb = it->second;
+                    runtime->pendingQueries.erase(it);
+                    JSContext* ctx = runtime->context;
+                    JSValue value = runtime->valueFromJson(
+                        result.isArray() ? result : JsonValue::array());
+                    invoke(runtime, cb, runtime->page, 1, &value);
+                    JS_FreeValue(ctx, value);
+                    JS_FreeValue(ctx, cb);
                 });
             });
         return JS_UNDEFINED;
+    }
+
+    // ---- 动画与交叉观察器 ----
+
+    static JSValue wxCreateAnimation(JSContext* ctx, JSValueConst, int argc,
+                                     JSValueConst* argv) {
+        return callGlobalFactory(ctx, "__nx_make_animation", argc, argv);
+    }
+
+    static JSValue wxCreateIntersectionObserver(JSContext* ctx, JSValueConst, int argc,
+                                                JSValueConst* argv) {
+        return callGlobalFactory(ctx, "__nx_make_intersection_observer", argc, argv);
+    }
+
+    // ---- 页面滚动 / 帧率 / 导航栏配色 ----
+
+    static JSValue wxPageScrollTo(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue topValue = JS_GetPropertyStr(ctx, argv[0], "scrollTop");
+        JSValue durationValue = JS_GetPropertyStr(ctx, argv[0], "duration");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        const double top = numberArg(ctx, topValue, 0.0);
+        const int duration = static_cast<int>(numberArg(ctx, durationValue, 300.0));
+        runtime->host->pageScrollTo(static_cast<float>(top), duration);
+        invoke(runtime, success, runtime->page, 0, nullptr);
+        invoke(runtime, complete, runtime->page, 0, nullptr);
+        JS_FreeValue(ctx, topValue);
+        JS_FreeValue(ctx, durationValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxStopPullDownRefresh(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED;
+        JSValue complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        invoke(runtime, success, runtime->page, 0, nullptr);
+        invoke(runtime, complete, runtime->page, 0, nullptr);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxSetPreferredFramesPerSecond(JSContext* ctx, JSValueConst, int argc,
+                                                  JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        int fps = 60;
+        if (argc > 0) JS_ToInt32(ctx, &fps, argv[0]);
+        runtime->host->setPreferredFramesPerSecond(fps);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxSetNavigationBarColor(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue background = JS_GetPropertyStr(ctx, argv[0], "backgroundColor");
+        JSValue front = JS_GetPropertyStr(ctx, argv[0], "frontColor");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        runtime->host->setNavigationBarColor(stringArg(ctx, background),
+                                             stringArg(ctx, front));
+        invoke(runtime, success, runtime->page, 0, nullptr);
+        invoke(runtime, complete, runtime->page, 0, nullptr);
+        JS_FreeValue(ctx, background);
+        JS_FreeValue(ctx, front);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    // ---- 图片 ----
+
+    static JSValue wxPreviewImage(JSContext* ctx, JSValueConst, int argc,
+                                  JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue urlsValue = JS_GetPropertyStr(ctx, argv[0], "urls");
+        JSValue currentValue = JS_GetPropertyStr(ctx, argv[0], "current");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        std::vector<std::string> urls;
+        if (JS_IsArray(ctx, urlsValue)) {
+            JSValue lengthValue = JS_GetPropertyStr(ctx, urlsValue, "length");
+            int32_t length = 0;
+            JS_ToInt32(ctx, &length, lengthValue);
+            JS_FreeValue(ctx, lengthValue);
+            for (int32_t i = 0; i < length && i < 64; ++i) {
+                JSValue item = JS_GetPropertyUint32(ctx, urlsValue, static_cast<uint32_t>(i));
+                if (JS_IsString(item)) urls.push_back(toStd(ctx, item));
+                JS_FreeValue(ctx, item);
+            }
+        }
+        const std::string current = stringArg(ctx, currentValue);
+        if (!urls.empty()) runtime->host->previewImage(urls, current);
+        invoke(runtime, success, runtime->page, 0, nullptr);
+        invoke(runtime, complete, runtime->page, 0, nullptr);
+        JS_FreeValue(ctx, urlsValue);
+        JS_FreeValue(ctx, currentValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxChooseImage(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        int count = 9;
+        JSValue success = JS_UNDEFINED, fail = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            JSValue countValue = JS_GetPropertyStr(ctx, argv[0], "count");
+            if (!JS_IsUndefined(countValue)) JS_ToInt32(ctx, &count, countValue);
+            JS_FreeValue(ctx, countValue);
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        if (count <= 0 || count > 9) count = 9;
+        const int pickId = runtime->nextImagePickId++;
+        JsRuntime::PendingImagePick state;
+        state.success = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success) : JS_UNDEFINED;
+        state.fail = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
+        state.complete = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
+                                                      : JS_UNDEFINED;
+        runtime->imagePicks[pickId] = state;
+        std::weak_ptr<bool> weak = runtime->alive;
+        std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
+        runtime->host->chooseImage(
+            count,
+            [runtime, weak, rtWeak, pickId](const std::vector<std::string>& paths,
+                                            const std::string& error) {
+                auto rt = rtWeak.lock();
+                if (!rt) return;
+                rt->postToScript([runtime, weak, pickId, paths, error]() {
+                    auto token = weak.lock();
+                    if (!token || !*token || !runtime->context) return;
+                    auto it = runtime->imagePicks.find(pickId);
+                    if (it == runtime->imagePicks.end()) return;
+                    JsRuntime::PendingImagePick st = it->second;
+                    runtime->imagePicks.erase(it);
+                    JSContext* ctx = runtime->context;
+                    if (!error.empty()) {
+                        JSValue failed = JS_NewObject(ctx);
+                        JS_SetPropertyStr(ctx, failed, "errMsg",
+                                          JS_NewString(ctx, ("chooseImage:fail " + error).c_str()));
+                        invoke(runtime, st.fail, runtime->page, 1, &failed);
+                        invoke(runtime, st.complete, runtime->page, 1, &failed);
+                        JS_FreeValue(ctx, failed);
+                    } else {
+                        JSValue result = JS_NewObject(ctx);
+                        JSValue tempPaths = JS_NewArray(ctx);
+                        JSValue tempFiles = JS_NewArray(ctx);
+                        for (size_t i = 0; i < paths.size(); ++i) {
+                            JS_SetPropertyUint32(ctx, tempPaths, static_cast<uint32_t>(i),
+                                                 JS_NewString(ctx, paths[i].c_str()));
+                            JSValue file = JS_NewObject(ctx);
+                            JS_SetPropertyStr(ctx, file, "path",
+                                              JS_NewString(ctx, paths[i].c_str()));
+                            JS_SetPropertyStr(ctx, file, "size", JS_NewFloat64(ctx, 0.0));
+                            JS_SetPropertyUint32(ctx, tempFiles, static_cast<uint32_t>(i), file);
+                        }
+                        JS_SetPropertyStr(ctx, result, "tempFilePaths", tempPaths);
+                        JS_SetPropertyStr(ctx, result, "tempFiles", tempFiles);
+                        invoke(runtime, st.success, runtime->page, 1, &result);
+                        invoke(runtime, st.complete, runtime->page, 1, &result);
+                        JS_FreeValue(ctx, result);
+                    }
+                    JS_FreeValue(ctx, st.success);
+                    JS_FreeValue(ctx, st.fail);
+                    JS_FreeValue(ctx, st.complete);
+                });
+            });
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGetImageInfo(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue srcValue = JS_GetPropertyStr(ctx, argv[0], "src");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        const std::string src = stringArg(ctx, srcValue);
+        const std::string baseDir = runtime->packageDir + "/" + dirNameOf(runtime->pagePath);
+        JsonValue info = runtime->host->imageInfo(src, baseDir);
+        const JsonValue* width = info.find("width");
+        const bool ok = width && width->isNumber() && width->asNumber() > 0.0;
+        JSValue value = runtime->valueFromJson(info);
+        if (ok) {
+            invoke(runtime, success, runtime->page, 1, &value);
+        } else {
+            JSValue failed = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, failed, "errMsg",
+                              JS_NewString(ctx, "getImageInfo:fail cannot load image"));
+            invoke(runtime, fail, runtime->page, 1, &failed);
+            JS_FreeValue(ctx, failed);
+        }
+        invoke(runtime, complete, runtime->page, 1, &value);
+        JS_FreeValue(ctx, value);
+        JS_FreeValue(ctx, srcValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxCompressImage(JSContext* ctx, JSValueConst, int argc,
+                                   JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue srcValue = JS_GetPropertyStr(ctx, argv[0], "src");
+        JSValue qualityValue = JS_GetPropertyStr(ctx, argv[0], "quality");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        const std::string src = stringArg(ctx, srcValue);
+        const int quality = static_cast<int>(numberArg(ctx, qualityValue, 80.0));
+        const std::string baseDir = runtime->packageDir + "/" + dirNameOf(runtime->pagePath);
+        const std::string output = runtime->host->compressImage(src, quality, baseDir);
+        JSValue result = JS_NewObject(ctx);
+        if (!output.empty()) {
+            JS_SetPropertyStr(ctx, result, "tempFilePath",
+                              JS_NewString(ctx, output.c_str()));
+            invoke(runtime, success, runtime->page, 1, &result);
+        } else {
+            JS_SetPropertyStr(ctx, result, "errMsg",
+                              JS_NewString(ctx, "compressImage:fail"));
+            invoke(runtime, fail, runtime->page, 1, &result);
+        }
+        invoke(runtime, complete, runtime->page, 1, &result);
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, srcValue);
+        JS_FreeValue(ctx, qualityValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    // ---- 后台音频 ----
+
+    static JSValue wxGetBackgroundAudioManager(JSContext* ctx, JSValueConst, int,
+                                                JSValueConst*) {
+        return callGlobalFactory(ctx, "__nx_make_bgm", 0, nullptr);
+    }
+
+    // ---- 传感器与设备 ----
+
+    static JSValue wxStartAccelerometer(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            JSValue intervalValue = JS_GetPropertyStr(ctx, argv[0], "interval");
+            if (JS_IsString(intervalValue)) {
+                const std::string name = toStd(ctx, intervalValue);
+                if (name == "game") runtime->accelInterval = 20.0;
+                else if (name == "ui") runtime->accelInterval = 60.0;
+                else runtime->accelInterval = 200.0;
+            } else if (!JS_IsUndefined(intervalValue)) {
+                const double ms = numberArg(ctx, intervalValue, 100.0);
+                if (ms > 0.0) runtime->accelInterval = ms;
+            }
+            JS_FreeValue(ctx, intervalValue);
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        runtime->accelActive = true;
+        runtime->lastAccelPoll = 0.0;
+        invoke(runtime, success, runtime->page, 0, nullptr);
+        invoke(runtime, complete, runtime->page, 0, nullptr);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxStopAccelerometer(JSContext* ctx, JSValueConst, int argc,
+                                       JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) runtime->accelActive = false;
+        JSValue success = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (runtime && argc > 0 && JS_IsObject(argv[0])) {
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+            invoke(runtime, success, runtime->page, 0, nullptr);
+            invoke(runtime, complete, runtime->page, 0, nullptr);
+            JS_FreeValue(ctx, success);
+            JS_FreeValue(ctx, complete);
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOnAccelerometerChange(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->accelCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffAccelerometerChange(JSContext* ctx, JSValueConst, int argc,
+                                            JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->accelCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxStartGyroscope(JSContext* ctx, JSValueConst, int argc,
+                                    JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            JSValue intervalValue = JS_GetPropertyStr(ctx, argv[0], "interval");
+            if (JS_IsString(intervalValue)) {
+                const std::string name = toStd(ctx, intervalValue);
+                if (name == "game") runtime->gyroInterval = 20.0;
+                else if (name == "ui") runtime->gyroInterval = 60.0;
+                else runtime->gyroInterval = 200.0;
+            } else if (!JS_IsUndefined(intervalValue)) {
+                const double ms = numberArg(ctx, intervalValue, 100.0);
+                if (ms > 0.0) runtime->gyroInterval = ms;
+            }
+            JS_FreeValue(ctx, intervalValue);
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        runtime->gyroActive = true;
+        runtime->lastGyroPoll = 0.0;
+        invoke(runtime, success, runtime->page, 0, nullptr);
+        invoke(runtime, complete, runtime->page, 0, nullptr);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxStopGyroscope(JSContext* ctx, JSValueConst, int argc,
+                                   JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) runtime->gyroActive = false;
+        JSValue success = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (runtime && argc > 0 && JS_IsObject(argv[0])) {
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+            invoke(runtime, success, runtime->page, 0, nullptr);
+            invoke(runtime, complete, runtime->page, 0, nullptr);
+            JS_FreeValue(ctx, success);
+            JS_FreeValue(ctx, complete);
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOnGyroscopeChange(JSContext* ctx, JSValueConst, int argc,
+                                       JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->gyroCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffGyroscopeChange(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->gyroCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxSetScreenBrightness(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        double value = 1.0;
+        JSValue success = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            JSValue valueProp = JS_GetPropertyStr(ctx, argv[0], "value");
+            value = numberArg(ctx, valueProp, 1.0);
+            JS_FreeValue(ctx, valueProp);
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        value = std::max(0.0, std::min(1.0, value));
+        runtime->host->setScreenBrightness(value);
+        invoke(runtime, success, runtime->page, 0, nullptr);
+        invoke(runtime, complete, runtime->page, 0, nullptr);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGetScreenBrightness(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        JSValue result = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, result, "value",
+                          JS_NewFloat64(ctx, runtime->host->screenBrightness()));
+        invoke(runtime, success, runtime->page, 1, &result);
+        invoke(runtime, complete, runtime->page, 1, &result);
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOnUserCaptureScreen(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->captureCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffUserCaptureScreen(JSContext* ctx, JSValueConst, int argc,
+                                          JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->captureCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOnMemoryWarning(JSContext* ctx, JSValueConst, int argc,
+                                     JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->memoryCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffMemoryWarning(JSContext* ctx, JSValueConst, int argc,
+                                      JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->memoryCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGetBatteryInfoSync(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_NewObject(ctx);
+        return runtime->valueFromJson(runtime->host->batteryInfo());
+    }
+
+    static JSValue wxGetBatteryInfo(JSContext* ctx, JSValueConst, int argc,
+                                    JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED, complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        JSValue result = runtime->valueFromJson(runtime->host->batteryInfo());
+        invoke(runtime, success, runtime->page, 1, &result);
+        invoke(runtime, complete, runtime->page, 1, &result);
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    // ---- 错误与前后台事件 ----
+
+    static JSValue wxOnError(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->errorCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffError(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->errorCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOnUnhandledRejection(JSContext* ctx, JSValueConst, int argc,
+                                          JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->rejectionCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffUnhandledRejection(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->rejectionCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOnAppShow(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->appShowCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffAppShow(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->appShowCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOnAppHide(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->appHideCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffAppHide(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->appHideCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    // ---- Worker（同线程独立 QuickJS 上下文） ----
+
+    static std::string workerExceptionText(JSContext* ctx) {
+        JSValue exception = JS_GetException(ctx);
+        const char* text = JS_ToCString(ctx, exception);
+        std::string result = text ? text : "worker script error";
+        if (text) JS_FreeCString(ctx, text);
+        JS_FreeValue(ctx, exception);
+        return result;
+    }
+
+    static JSValue workerConsoleFn(JSContext* ctx, JSValueConst, int argc,
+                                   JSValueConst* argv) {
+        std::string text;
+        for (int i = 0; i < argc; ++i) {
+            if (i) text += " ";
+            text += toStd(ctx, argv[i]);
+        }
+        brls::Logger::info("miniapp worker console: {}", text);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue workerPostMessageFn(JSContext* ctx, JSValueConst, int argc,
+                                       JSValueConst* argv) {
+        auto* ws = static_cast<JsRuntime::WorkerState*>(JS_GetContextOpaque(ctx));
+        if (!ws) return JS_UNDEFINED;
+        std::string text = "null";
+        if (argc > 0) {
+            JSValue json = JS_JSONStringify(ctx, argv[0], JS_UNDEFINED, JS_UNDEFINED);
+            if (JS_IsException(json)) {
+                JSValue exception = JS_GetException(ctx);
+                JS_FreeValue(ctx, exception);
+            } else if (!JS_IsUndefined(json)) {
+                const char* raw = JS_ToCString(ctx, json);
+                if (raw) {
+                    text = raw;
+                    JS_FreeCString(ctx, raw);
+                }
+            }
+            JS_FreeValue(ctx, json);
+        }
+        auto owner = ws->owner.lock();
+        if (!owner) return JS_UNDEFINED;
+        const int id = ws->id;
+        std::weak_ptr<JsRuntime> weak = owner;
+        owner->postToScript([weak, id, text]() {
+            auto rt = weak.lock();
+            if (!rt || !rt->context) return;
+            auto it = rt->workerHandlers.find(id);
+            if (it == rt->workerHandlers.end() || !JS_IsFunction(rt->context, it->second)) {
+                return;
+            }
+            JSValue arg = rt->valueFromJsonText(text);
+            invoke(rt.get(), it->second, rt->page, 1, &arg);
+            JS_FreeValue(rt->context, arg);
+        });
+        return JS_UNDEFINED;
+    }
+
+    static JSValue workerOnMessageFn(JSContext* ctx, JSValueConst, int argc,
+                                     JSValueConst* argv) {
+        auto* ws = static_cast<JsRuntime::WorkerState*>(JS_GetContextOpaque(ctx));
+        if (!ws) return JS_UNDEFINED;
+        if (argc > 0 && JS_IsFunction(ctx, argv[0])) {
+            if (!JS_IsUndefined(ws->onMessage)) JS_FreeValue(ctx, ws->onMessage);
+            ws->onMessage = JS_DupValue(ctx, argv[0]);
+        }
+        return JS_UNDEFINED;
+    }
+
+    static void deliverWorkerMessage(const std::shared_ptr<JsRuntime::WorkerState>& ws,
+                                     const std::string& text) {
+        if (!ws || !ws->context) return;
+        JSContext* wctx = ws->context;
+        JS_UpdateStackTop(JS_GetRuntime(wctx));
+        JSValue arg = JS_ParseJSON(wctx, text.c_str(), text.size(), "<worker>");
+        if (JS_IsException(arg)) {
+            JSValue exception = JS_GetException(wctx);
+            JS_FreeValue(wctx, exception);
+            arg = JS_NewString(wctx, text.c_str());
+        }
+        if (JS_IsFunction(wctx, ws->onMessage)) {
+            JSValue result = JS_Call(wctx, ws->onMessage, JS_UNDEFINED, 1, &arg);
+            if (JS_IsException(result)) {
+                brls::Logger::error("miniapp worker [{}]: {}", ws->id,
+                                    workerExceptionText(wctx));
+            }
+            JS_FreeValue(wctx, result);
+        }
+        JS_FreeValue(wctx, arg);
+        JSContext* jobContext = nullptr;
+        JSValue job = JS_UNDEFINED;
+        while (JS_ExecutePendingJob(JS_GetRuntime(wctx), &jobContext) > 0) {
+            if (JS_IsException(job)) {
+                brls::Logger::error("miniapp worker job: {}", workerExceptionText(wctx));
+            }
+            JS_FreeValue(jobContext ? jobContext : wctx, job);
+        }
+    }
+
+    static JSValue wxWorkerAction(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                                  int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        int id = 0;
+        JS_ToInt32(ctx, &id, data[0]);
+        const std::string action = toStd(ctx, data[1]);
+        auto it = runtime->workers.find(id);
+        if (it == runtime->workers.end()) return JS_UNDEFINED;
+        if (action == "post") {
+            std::string text = "null";
+            if (argc > 0) {
+                bool ok = false;
+                text = runtime->serializeJs(argv[0], &ok);
+                if (!ok) text = "null";
+            }
+            deliverWorkerMessage(it->second, text);
+        } else if (action == "onMessage") {
+            if (argc > 0 && JS_IsFunction(ctx, argv[0])) {
+                auto handler = runtime->workerHandlers.find(id);
+                if (handler != runtime->workerHandlers.end()) {
+                    JS_FreeValue(ctx, handler->second);
+                    handler->second = JS_DupValue(ctx, argv[0]);
+                } else {
+                    runtime->workerHandlers[id] = JS_DupValue(ctx, argv[0]);
+                }
+            }
+        } else if (action == "onKilled") {
+            // 容器不会主动杀 worker，保留空回调。
+        } else if (action == "terminate") {
+            runtime->workers.erase(it);
+            auto handler = runtime->workerHandlers.find(id);
+            if (handler != runtime->workerHandlers.end()) {
+                JS_FreeValue(ctx, handler->second);
+                runtime->workerHandlers.erase(handler);
+            }
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxCreateWorker(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || argc <= 0 || !JS_IsString(argv[0])) return JS_UNDEFINED;
+        const std::string file = toStd(ctx, argv[0]);
+        std::string path = runtime->packageDir + "/" + file;
+        std::string source;
+        if (!readFileBytes(path, source)) {
+            path = runtime->packageDir + "/" + dirNameOf(runtime->pagePath) + "/" + file;
+            if (!readFileBytes(path, source)) {
+                brls::Logger::warning("miniapp worker: cannot open {}", file);
+                return JS_UNDEFINED;
+            }
+        }
+        auto ws = std::make_shared<JsRuntime::WorkerState>();
+        ws->owner = runtime->weak_from_this();
+        ws->id = runtime->nextWorkerId++;
+        ws->runtime = JS_NewRuntime();
+        if (!ws->runtime) return JS_UNDEFINED;
+        JS_SetMaxStackSize(ws->runtime, 2 * 1024 * 1024);
+        ws->context = JS_NewContext(ws->runtime);
+        if (!ws->context) return JS_UNDEFINED;
+        JS_SetContextOpaque(ws->context, ws.get());
+        JSContext* wctx = ws->context;
+        JSValue wg = JS_GetGlobalObject(wctx);
+        JSValue console = JS_NewObject(wctx);
+        JSValue logFn = JS_NewCFunction(wctx, workerConsoleFn, "log", 1);
+        JS_SetPropertyStr(wctx, console, "log", JS_DupValue(wctx, logFn));
+        JS_SetPropertyStr(wctx, console, "info", JS_DupValue(wctx, logFn));
+        JS_SetPropertyStr(wctx, console, "warn", JS_DupValue(wctx, logFn));
+        JS_SetPropertyStr(wctx, console, "error", JS_DupValue(wctx, logFn));
+        JS_FreeValue(wctx, logFn);
+        JS_SetPropertyStr(wctx, wg, "console", console);
+        JS_SetPropertyStr(wctx, wg, "postMessage",
+                          JS_NewCFunction(wctx, workerPostMessageFn, "postMessage", 1));
+        JSValue workerObj = JS_NewObject(wctx);
+        JS_SetPropertyStr(wctx, workerObj, "postMessage",
+                          JS_NewCFunction(wctx, workerPostMessageFn, "postMessage", 1));
+        JS_SetPropertyStr(wctx, workerObj, "onMessage",
+                          JS_NewCFunction(wctx, workerOnMessageFn, "onMessage", 1));
+        JS_SetPropertyStr(wctx, wg, "worker", workerObj);
+        JSValue evaluated = JS_Eval(wctx, source.c_str(), source.size(), file.c_str(),
+                                    JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(evaluated)) {
+            brls::Logger::error("miniapp worker {} error: {}", file,
+                                workerExceptionText(wctx));
+        }
+        JS_FreeValue(wctx, evaluated);
+        // 兼容浏览器风格：onmessage = function(e) {}
+        JSValue browserHandler = JS_GetPropertyStr(wctx, wg, "onmessage");
+        if (JS_IsFunction(wctx, browserHandler)) {
+            if (!JS_IsUndefined(ws->onMessage)) JS_FreeValue(wctx, ws->onMessage);
+            ws->onMessage = JS_DupValue(wctx, browserHandler);
+        }
+        JS_FreeValue(wctx, browserHandler);
+        JS_FreeValue(wctx, wg);
+
+        runtime->workers[ws->id] = ws;
+        JSValue parentWorker = JS_NewObject(ctx);
+        JSValue idValue = JS_NewInt32(ctx, ws->id);
+        struct Entry {
+            const char* name;
+            const char* action;
+            int length;
+        };
+        static const Entry entries[] = {
+            {"postMessage", "post", 1},
+            {"onMessage", "onMessage", 1},
+            {"onProcessKilled", "onKilled", 1},
+            {"terminate", "terminate", 0},
+        };
+        for (const auto& entry : entries) {
+            JSValue data[2] = {idValue, JS_NewString(ctx, entry.action)};
+            JS_SetPropertyStr(
+                ctx, parentWorker, entry.name,
+                JS_NewCFunctionData(ctx, wxWorkerAction, entry.length, 0, 2, data));
+            JS_FreeValue(ctx, data[1]);
+        }
+        JS_FreeValue(ctx, idValue);
+        return parentWorker;
     }
 
     // ---- wx.nx：Switch 硬件能力（六轴 / HD 震动 / 红外 / NFC） ----
@@ -2053,6 +4442,50 @@ JsRuntime::~JsRuntime() {
         clearTimers();
         for (JSValue fn : networkCallbacks) JS_FreeValue(context, fn);
         networkCallbacks.clear();
+        auto freeList = [&](std::vector<JSValue>& list) {
+            for (JSValue fn : list) JS_FreeValue(context, fn);
+            list.clear();
+        };
+        freeList(errorCallbacks);
+        freeList(rejectionCallbacks);
+        freeList(appShowCallbacks);
+        freeList(appHideCallbacks);
+        freeList(accelCallbacks);
+        freeList(gyroCallbacks);
+        freeList(captureCallbacks);
+        freeList(memoryCallbacks);
+        for (auto& entry : requests) {
+            JS_FreeValue(context, entry.second.onHeadersReceived);
+            JS_FreeValue(context, entry.second.success);
+            JS_FreeValue(context, entry.second.fail);
+            JS_FreeValue(context, entry.second.complete);
+        }
+        requests.clear();
+        for (auto& entry : downloads) {
+            JS_FreeValue(context, entry.second.onProgressUpdate);
+            JS_FreeValue(context, entry.second.success);
+            JS_FreeValue(context, entry.second.fail);
+            JS_FreeValue(context, entry.second.complete);
+        }
+        downloads.clear();
+        for (auto& entry : uploads) {
+            JS_FreeValue(context, entry.second.onProgressUpdate);
+            JS_FreeValue(context, entry.second.success);
+            JS_FreeValue(context, entry.second.fail);
+            JS_FreeValue(context, entry.second.complete);
+        }
+        uploads.clear();
+        for (auto& entry : pendingQueries) JS_FreeValue(context, entry.second);
+        pendingQueries.clear();
+        for (auto& entry : imagePicks) {
+            JS_FreeValue(context, entry.second.success);
+            JS_FreeValue(context, entry.second.fail);
+            JS_FreeValue(context, entry.second.complete);
+        }
+        imagePicks.clear();
+        workers.clear();
+        for (auto& entry : workerHandlers) JS_FreeValue(context, entry.second);
+        workerHandlers.clear();
         for (auto& entry : audioHandlers) {
             AudioHandlers& handlers = entry.second;
             for (JSValue* slot : {&handlers.onPlay, &handlers.onPause, &handlers.onStop,
@@ -2158,6 +4591,20 @@ bool JsRuntime::finishPage(std::string& error) {
                       JS_NewString(context, pagePath.c_str()));
 
     refreshData();
+    // app.onLaunch 在每份运行时初始化时触发一次，和页面 onLoad 顺序一致。
+    if (appRegistered) {
+        JSValue launch = JS_GetPropertyStr(context, app, "onLaunch");
+        if (JS_IsFunction(context, launch)) {
+            JSValue options = JS_NewObject(context);
+            JS_SetPropertyStr(context, options, "path",
+                              JS_NewString(context, pagePath.c_str()));
+            JS_SetPropertyStr(context, options, "query", JS_NewObject(context));
+            JS_SetPropertyStr(context, options, "scene", JS_NewInt32(context, 1001));
+            callJsFunction(launch, app, 1, &options, "onLaunch");
+            JS_FreeValue(context, options);
+        }
+        JS_FreeValue(context, launch);
+    }
     return true;
 }
 
@@ -2234,7 +4681,7 @@ bool JsRuntime::dispatchKey(const std::string& key, bool& consumed) {
     JS_SetPropertyStr(context, event, "key", JS_NewString(context, key.c_str()));
     JSValue result = JS_Call(context, fn, page, 1, &event);
     if (JS_IsException(result)) {
-        brls::Logger::error("miniapp js [onKeyDown]: {}", exceptionText());
+        reportScriptError(exceptionText(), false);
         JS_FreeValue(context, result);
         JS_FreeValue(context, event);
         JS_FreeValue(context, fn);
@@ -2253,9 +4700,10 @@ bool JsRuntime::dispatchKey(const std::string& key, bool& consumed) {
 bool JsRuntime::callJsFunction(JSValue fn, JSValue thisValue, int argc, JSValue* argv,
                                const std::string& what) {
     if (!context || !JS_IsFunction(context, fn)) return false;
+    (void)what;
     JSValue result = JS_Call(context, fn, thisValue, argc, argv);
     if (JS_IsException(result)) {
-        brls::Logger::error("miniapp js [{}]: {}", what, exceptionText());
+        reportScriptError(exceptionText(), false);
         JS_FreeValue(context, result);
         drainJobs();
         return false;
@@ -2299,10 +4747,80 @@ void JsRuntime::drainJobs() {
     JSValue job = JS_UNDEFINED;
     while (JS_ExecutePendingJob(runtime, &jobContext) > 0) {
         if (JS_IsException(job)) {
-            brls::Logger::error("miniapp js [job]: {}", exceptionText());
+            reportScriptError(exceptionText(), true);
         }
         JS_FreeValue(jobContext ? jobContext : context, job);
     }
+}
+
+void JsRuntime::reportScriptError(const std::string& message, bool rejection) {
+    brls::Logger::error("miniapp js [{}]: {}", rejection ? "unhandledRejection" : "error", message);
+    if (!context || insideErrorHandler) return;
+    const auto& list = rejection ? rejectionCallbacks : errorCallbacks;
+    if (list.empty()) return;
+    insideErrorHandler = true;
+    JSValue arg = JS_NewString(context, message.c_str());
+    const std::vector<JSValue> snapshot = list;
+    for (JSValue fn : snapshot) {
+        JSValue dup = JS_DupValue(context, fn);
+        callJsFunction(dup, page, 1, &arg, rejection ? "onUnhandledRejection" : "onError");
+        JS_FreeValue(context, dup);
+    }
+    JS_FreeValue(context, arg);
+    insideErrorHandler = false;
+}
+
+bool JsRuntime::dispatchLifecycle(const std::string& name, const JsonValue* arg) {
+    std::unique_lock<std::recursive_timed_mutex> lock(mutex, std::defer_lock);
+    if (!lock.try_lock_for(std::chrono::milliseconds(8))) return false;
+    syncStackTop();
+    if (!context || !pageRegistered) return false;
+    JSValue fn = JS_GetPropertyStr(context, page, name.c_str());
+    if (!JS_IsFunction(context, fn)) {
+        JS_FreeValue(context, fn);
+        return false;
+    }
+    bool ok = true;
+    if (arg) {
+        JSValue value = valueFromJson(*arg);
+        ok = callJsFunction(fn, page, 1, &value, name);
+        JS_FreeValue(context, value);
+    } else {
+        ok = callJsFunction(fn, page, 0, nullptr, name);
+    }
+    JS_FreeValue(context, fn);
+    return ok;
+}
+
+void JsRuntime::dispatchAppEvent(bool show) {
+    std::lock_guard<std::recursive_timed_mutex> lock(mutex);
+    syncStackTop();
+    if (!context) return;
+    JSValue options = JS_NewObject(context);
+    JS_SetPropertyStr(context, options, "path", JS_NewString(context, pagePath.c_str()));
+    JS_SetPropertyStr(context, options, "query", JS_NewObject(context));
+    JS_SetPropertyStr(context, options, "scene", JS_NewInt32(context, 1001));
+    const char* method = show ? "onShow" : "onHide";
+    if (appRegistered) {
+        JSValue fn = JS_GetPropertyStr(context, app, method);
+        if (JS_IsFunction(context, fn)) {
+            callJsFunction(fn, app, 1, &options, method);
+        }
+        JS_FreeValue(context, fn);
+    }
+    const std::vector<JSValue> snapshot =
+        show ? appShowCallbacks : appHideCallbacks;
+    for (JSValue fn : snapshot) {
+        JSValue dup = JS_DupValue(context, fn);
+        callJsFunction(dup, page, 1, &options, method);
+        JS_FreeValue(context, dup);
+    }
+    JS_FreeValue(context, options);
+}
+
+JsonValue JsRuntime::parseJsonSafe(const std::string& text) {
+    std::string error;
+    return parseJson(text, &error);
 }
 
 std::string JsRuntime::exceptionText() {
@@ -2446,6 +4964,9 @@ void JsRuntime::installGlobals() {
     JS_SetPropertyStr(context, global, "__nx_audio_number",
                       JS_NewCFunction(context, RuntimeBridge::wxAudioNumber,
                                       "__nx_audio_number", 2));
+    JS_SetPropertyStr(context, global, "__nx_query_selector",
+                      JS_NewCFunction(context, RuntimeBridge::wxQuerySelectorNative,
+                                      "__nx_query_selector", 3));
 
     JSValue console = JS_NewObject(context);
     JS_SetPropertyStr(context, console, "log",
@@ -2505,12 +5026,20 @@ void JsRuntime::installWx() {
     set("getAppBaseInfo", RuntimeBridge::wxGetAppBaseInfo, 0);
     set("getUpdateManager", RuntimeBridge::wxGetUpdateManager, 0);
 
-    for (const char* name : {"setNavigationBarColor", "showNavigationBarLoading",
-                             "hideNavigationBarLoading",
-                             "setPreferredFramesPerSecond", "reportAnalytics",
-                             "reportEvent", "onAppShow", "onAppHide", "onError",
-                             "onUnhandledRejection", "offAppShow", "offAppHide",
-                             "offError", "offUnhandledRejection", "pageScrollTo"}) {
+    set("setNavigationBarColor", RuntimeBridge::wxSetNavigationBarColor, 1);
+    set("setPreferredFramesPerSecond", RuntimeBridge::wxSetPreferredFramesPerSecond, 1);
+    set("pageScrollTo", RuntimeBridge::wxPageScrollTo, 1);
+    set("stopPullDownRefresh", RuntimeBridge::wxStopPullDownRefresh, 1);
+    set("onAppShow", RuntimeBridge::wxOnAppShow, 1);
+    set("offAppShow", RuntimeBridge::wxOffAppShow, 1);
+    set("onAppHide", RuntimeBridge::wxOnAppHide, 1);
+    set("offAppHide", RuntimeBridge::wxOffAppHide, 1);
+    set("onError", RuntimeBridge::wxOnError, 1);
+    set("offError", RuntimeBridge::wxOffError, 1);
+    set("onUnhandledRejection", RuntimeBridge::wxOnUnhandledRejection, 1);
+    set("offUnhandledRejection", RuntimeBridge::wxOffUnhandledRejection, 1);
+    for (const char* name : {"showNavigationBarLoading", "hideNavigationBarLoading",
+                             "reportAnalytics", "reportEvent"}) {
         set(name, RuntimeBridge::wxNoop, 1);
     }
 
@@ -2524,6 +5053,7 @@ void JsRuntime::installWx() {
     set("clearStorage", RuntimeBridge::wxClearStorage, 1);
 
     set("request", RuntimeBridge::wxRequest, 1);
+    set("uploadFile", RuntimeBridge::wxUploadFile, 1);
     set("createVideoContext", RuntimeBridge::wxCreateVideoContext, 1);
     set("createCanvasContext", RuntimeBridge::wxCreateCanvasContext, 1);
     set("getGamepadState", RuntimeBridge::wxGetGamepadState, 0);
@@ -2531,10 +5061,86 @@ void JsRuntime::installWx() {
     set("downloadFile", RuntimeBridge::wxDownloadFile, 1);
     set("connectSocket", RuntimeBridge::wxConnectSocket, 1);
     set("createInnerAudioContext", RuntimeBridge::wxCreateInnerAudioContext, 0);
+    set("getBackgroundAudioManager", RuntimeBridge::wxGetBackgroundAudioManager, 0);
+    set("showActionSheet", RuntimeBridge::wxShowActionSheet, 1);
+    set("createSelectorQuery", RuntimeBridge::wxCreateSelectorQuery, 0);
+    set("createAnimation", RuntimeBridge::wxCreateAnimation, 1);
+    set("createIntersectionObserver", RuntimeBridge::wxCreateIntersectionObserver, 1);
+    set("createWorker", RuntimeBridge::wxCreateWorker, 1);
+    set("previewImage", RuntimeBridge::wxPreviewImage, 1);
+    set("chooseImage", RuntimeBridge::wxChooseImage, 1);
+    set("getImageInfo", RuntimeBridge::wxGetImageInfo, 1);
+    set("compressImage", RuntimeBridge::wxCompressImage, 1);
+    set("startAccelerometer", RuntimeBridge::wxStartAccelerometer, 1);
+    set("stopAccelerometer", RuntimeBridge::wxStopAccelerometer, 1);
+    set("onAccelerometerChange", RuntimeBridge::wxOnAccelerometerChange, 1);
+    set("offAccelerometerChange", RuntimeBridge::wxOffAccelerometerChange, 1);
+    set("startGyroscope", RuntimeBridge::wxStartGyroscope, 1);
+    set("stopGyroscope", RuntimeBridge::wxStopGyroscope, 1);
+    set("onGyroscopeChange", RuntimeBridge::wxOnGyroscopeChange, 1);
+    set("offGyroscopeChange", RuntimeBridge::wxOffGyroscopeChange, 1);
+    set("setScreenBrightness", RuntimeBridge::wxSetScreenBrightness, 1);
+    set("getScreenBrightness", RuntimeBridge::wxGetScreenBrightness, 1);
+    set("onUserCaptureScreen", RuntimeBridge::wxOnUserCaptureScreen, 1);
+    set("offUserCaptureScreen", RuntimeBridge::wxOffUserCaptureScreen, 1);
+    set("onMemoryWarning", RuntimeBridge::wxOnMemoryWarning, 1);
+    set("offMemoryWarning", RuntimeBridge::wxOffMemoryWarning, 1);
+    set("getBatteryInfo", RuntimeBridge::wxGetBatteryInfo, 1);
+    set("getBatteryInfoSync", RuntimeBridge::wxGetBatteryInfoSync, 0);
+    set("saveFile", RuntimeBridge::wxSaveFile, 1);
+    set("getSavedFileList", RuntimeBridge::wxGetSavedFileList, 1);
+    set("removeSavedFile", RuntimeBridge::wxRemoveSavedFile, 1);
+    set("getFileInfo", RuntimeBridge::wxGetFileInfo, 1);
+    set("getFileSystemManager", RuntimeBridge::wxGetFileSystemManager, 0);
     set("navigateTo", RuntimeBridge::wxNavigateTo, 1);
     set("navigateBack", RuntimeBridge::wxNavigateBack, 1);
     set("redirectTo", RuntimeBridge::wxRedirectTo, 1);
     set("reLaunch", RuntimeBridge::wxReLaunch, 1);
+    set("switchTab", RuntimeBridge::wxReLaunch, 1);
+
+    // 文件系统管理器：同步/异步方法共用同一个分发器。
+    {
+        JSValue fm = JS_NewObject(context);
+        struct FsEntry {
+            const char* name;
+            int length;
+            bool sync;
+        };
+        static const FsEntry kFsEntries[] = {
+            {"access", 1, false},     {"accessSync", 1, true},
+            {"appendFile", 1, false}, {"appendFileSync", 3, true},
+            {"copyFile", 1, false},   {"copyFileSync", 2, true},
+            {"mkdir", 1, false},      {"mkdirSync", 2, true},
+            {"readFile", 1, false},   {"readFileSync", 2, true},
+            {"readdir", 1, false},    {"readdirSync", 1, true},
+            {"rename", 1, false},     {"renameSync", 2, true},
+            {"rmdir", 1, false},      {"rmdirSync", 2, true},
+            {"stat", 1, false},       {"statSync", 1, true},
+            {"unlink", 1, false},     {"unlinkSync", 1, true},
+            {"writeFile", 1, false},  {"writeFileSync", 3, true},
+        };
+        for (const auto& entry : kFsEntries) {
+            std::string opName = entry.name;
+            if (entry.sync && opName.size() > 4) opName.resize(opName.size() - 4);
+            JSValue data[2] = {JS_NewString(context, opName.c_str()),
+                               JS_NewString(context, entry.sync ? "sync" : "async")};
+            JS_SetPropertyStr(
+                context, fm, entry.name,
+                JS_NewCFunctionData(context, RuntimeBridge::wxFsCall, entry.length, 0, 2,
+                                    data));
+            JS_FreeValue(context, data[0]);
+            JS_FreeValue(context, data[1]);
+        }
+        JSValue env = JS_NewObject(context);
+        const std::string userDir = host ? host->userDataDir() : std::string();
+        JS_SetPropertyStr(context, env, "USER_DATA_PATH",
+                          JS_NewString(context, userDir.c_str()));
+        JS_SetPropertyStr(context, fm, "env", JS_DupValue(context, env));
+        JSValue global = JS_GetGlobalObject(context);
+        JS_SetPropertyStr(context, global, "__nx_fsm", fm);
+        JS_FreeValue(context, global);
+        JS_SetPropertyStr(context, wx, "env", env);
+    }
 
     // wx.miniapp：小程序互跳与最近使用，供首页小程序组织内容。
     JSValue miniappNamespace = JS_NewObject(context);
@@ -3328,12 +5934,77 @@ void JsRuntime::pollNetworkStatus(double nowMillisecondsValue) {
     JS_FreeValue(context, detail);
 }
 
+void JsRuntime::pollSensors(double nowMillisecondsValue) {
+    if (!context || !host) return;
+    if (accelActive && !accelCallbacks.empty() &&
+        (lastAccelPoll == 0.0 || nowMillisecondsValue - lastAccelPoll >= accelInterval)) {
+        lastAccelPoll = nowMillisecondsValue;
+        JsonValue state = host->motionState();
+        const JsonValue* accel = state.find("accel");
+        if (accel && accel->isArray() && accel->size() >= 3) {
+            JSValue event = JS_NewObject(context);
+            JS_SetPropertyStr(context, event, "x",
+                              JS_NewFloat64(context, accel->at(0).asNumber()));
+            JS_SetPropertyStr(context, event, "y",
+                              JS_NewFloat64(context, accel->at(1).asNumber()));
+            JS_SetPropertyStr(context, event, "z",
+                              JS_NewFloat64(context, accel->at(2).asNumber()));
+            for (JSValue fn : accelCallbacks) {
+                callJsFunction(fn, page, 1, &event, "onAccelerometerChange");
+            }
+            JS_FreeValue(context, event);
+        }
+    }
+    if (gyroActive && !gyroCallbacks.empty() &&
+        (lastGyroPoll == 0.0 || nowMillisecondsValue - lastGyroPoll >= gyroInterval)) {
+        lastGyroPoll = nowMillisecondsValue;
+        JsonValue state = host->motionState();
+        const JsonValue* gyro = state.find("gyro");
+        if (gyro && gyro->isArray() && gyro->size() >= 3) {
+            JSValue event = JS_NewObject(context);
+            JS_SetPropertyStr(context, event, "x",
+                              JS_NewFloat64(context, gyro->at(0).asNumber()));
+            JS_SetPropertyStr(context, event, "y",
+                              JS_NewFloat64(context, gyro->at(1).asNumber()));
+            JS_SetPropertyStr(context, event, "z",
+                              JS_NewFloat64(context, gyro->at(2).asNumber()));
+            for (JSValue fn : gyroCallbacks) {
+                callJsFunction(fn, page, 1, &event, "onGyroscopeChange");
+            }
+            JS_FreeValue(context, event);
+        }
+    }
+    if (!memoryCallbacks.empty() &&
+        (lastMemoryPoll == 0.0 || nowMillisecondsValue - lastMemoryPoll >= 5000.0)) {
+        lastMemoryPoll = nowMillisecondsValue;
+        const int level = host->memoryWarningLevel();
+        if (level > 0) {
+            JSValue event = JS_NewObject(context);
+            JS_SetPropertyStr(context, event, "level", JS_NewInt32(context, level));
+            for (JSValue fn : memoryCallbacks) {
+                callJsFunction(fn, page, 1, &event, "onMemoryWarning");
+            }
+            JS_FreeValue(context, event);
+        }
+    }
+    if (!captureCallbacks.empty() &&
+        (lastCapturePoll == 0.0 || nowMillisecondsValue - lastCapturePoll >= 100.0)) {
+        lastCapturePoll = nowMillisecondsValue;
+        if (host->consumeUserCapture()) {
+            for (JSValue fn : captureCallbacks) {
+                callJsFunction(fn, page, 0, nullptr, "onUserCaptureScreen");
+            }
+        }
+    }
+}
+
 void JsRuntime::pumpTimers(double nowMillisecondsValue) {
     // 由逻辑线程驱动：定时器/轮询都在这里跑，慢脚本只会拖慢自己。
     std::lock_guard<std::recursive_timed_mutex> lock(mutex);
     syncStackTop();
     if (!context) return;
     pollNetworkStatus(nowMillisecondsValue);
+    pollSensors(nowMillisecondsValue);
     pumpAnimationFrames(nowMillisecondsValue);
     pollSockets();
     // 音频状态轮询：50ms 一次足够，避免每帧都向宿主取快照。

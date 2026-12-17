@@ -111,6 +111,29 @@ public:
                       double value = 0.0,
                       const std::string& text = std::string()) override;
     JsonValue audioState(const std::string& id) override;
+    JsonValue pageStack() override;
+    std::string userDataDir() override;
+    void showActionSheet(const std::string& title,
+                         const std::vector<std::string>& items,
+                         std::function<void(int)> done) override;
+    void queryNodes(const std::string& selector, bool all,
+                    std::function<void(const JsonValue&)> done) override;
+    void pageScrollTo(float top, int durationMs) override;
+    void setPreferredFramesPerSecond(int fps) override;
+    void setNavigationBarColor(const std::string& background,
+                               const std::string& frontColor) override;
+    void previewImage(const std::vector<std::string>& urls,
+                      const std::string& current) override;
+    void chooseImage(int count,
+                     std::function<void(const std::vector<std::string>&, const std::string&)>
+                         done) override;
+    JsonValue imageInfo(const std::string& src, const std::string& baseDir) override;
+    std::string compressImage(const std::string& src, int quality,
+                              const std::string& baseDir) override;
+    JsonValue batteryInfo() override;
+    void setScreenBrightness(double value) override;
+    double screenBrightness() override;
+    int memoryWarningLevel() override;
 
 private:
     using LocalValue = EvalLocal;
@@ -145,6 +168,12 @@ private:
         std::map<std::string, std::string> radioSelections;
         std::map<std::string, float> sliderValues;
         std::map<std::string, std::string> inputValues;
+        // movable-view 拖动后的位置（按稳定路径保存）。
+        std::map<std::string, std::pair<float, float>> movableOffsets;
+        // onPageScroll / onReachBottom / onPullDownRefresh 状态。
+        float lastPageScroll = -1.0f;
+        bool reachBottomFired = false;
+        bool pullDownFired = false;
         std::map<std::string, int> swiperIndex;
         std::map<std::string, double> swiperLast;
 
@@ -164,6 +193,20 @@ private:
         bool showCancel = true;
         int focus = 0;  // 0 取消，1 确定
         std::function<void(bool)> done;
+    };
+
+    struct ActionSheetState {
+        bool active = false;
+        std::string title;
+        std::vector<std::string> items;
+        int focus = 0;
+        std::function<void(int)> done;
+    };
+
+    struct ImagePreviewState {
+        bool active = false;
+        std::vector<std::string> urls;
+        int index = 0;
     };
 
     void loadPackage();
@@ -378,12 +421,26 @@ private:
     std::string touchScrollPath;
     float touchScrollLastX = 0.0f;
     float touchScrollLastY = 0.0f;
+    // movable-view 拖动状态。
+    std::string touchMovablePath;
+    float touchMovableStartX = 0.0f;
+    float touchMovableStartY = 0.0f;
+    float touchMovableOriginX = 0.0f;
+    float touchMovableOriginY = 0.0f;
+    // pageScrollTo 平滑滚动。
+    std::string pageScrollPath;
+    float pageScrollFrom = 0.0f;
+    float pageScrollTarget = 0.0f;
+    double pageScrollStart = 0.0;
+    int pageScrollDuration = 0;
     // 上一次生效的 autofocus 节点路径，用于弹窗出现时只抢一次焦点。
     std::string lastAutoFocusPath;
     // 弹窗打开前的焦点路径，关闭弹窗后还原。
     std::string restoreFocusPath;
 
     ModalState modal;
+    ActionSheetState actionSheet;
+    ImagePreviewState preview;
     std::string toastText;
     std::string toastIcon;
     double toastUntil = 0.0;
@@ -392,6 +449,14 @@ private:
     double overlayClock = 0.0;
 
     std::string navigationTitle;
+    std::string navigationBarBackground;
+    std::string navigationBarFront;
+    int preferredFps = 0;
+    double screenBrightnessValue = 1.0;
+    JsonValue cachedPageStack = JsonValue::array();
+    std::vector<std::string> tabPagePaths;
+    std::vector<std::string> tabPageTexts;
+    bool initialPageOpened = false;
 
     std::map<std::string, int> imageTextures;
     // 每张纹理最近一次被绘制的帧号，用于 LRU 淘汰。
@@ -403,6 +468,8 @@ private:
     std::string storageFile;
     /// 小程序私有缓存目录：wx.downloadFile 的文件落在这里。
     std::string cacheDirPath;
+    /// 小程序持久用户目录：wx.env.USER_DATA_PATH 与文件系统沙盒根。
+    std::string userDataDirPath;
     /// false 表示没有持有息屏锁，避免重复 release。
     bool keepScreenOnHeld = false;
     std::string clipboardText;
