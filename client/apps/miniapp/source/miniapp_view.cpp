@@ -664,6 +664,8 @@ MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
 MiniappView::~MiniappView() {
     brls::Logger::info("MiniappView: dtor begin");
     if (aliveToken) *aliveToken = false;
+    // 小程序可能开了 wx.setKeepScreenOn，退出时必须还回去，否则整机不再自动息屏。
+    setKeepScreenOn(false);
     if (runLoopActive) {
         brls::Application::getRunLoopEvent()->unsubscribe(runLoopToken);
         runLoopActive = false;
@@ -777,6 +779,9 @@ void MiniappView::loadPackage() {
     storageDir = nxkit::dataPath("miniapp/storage/" + hashText);
     storageFile = nxkit::dataPath("miniapp/storage/" + hashText + ".json");
     nxkit::ensureDirectory(storageDir);
+    // 下载缓存放在 storage 旁边：每个小程序一个目录，互不覆盖。
+    cacheDirPath = nxkit::dataPath("miniapp/cache/" + hashText);
+    nxkit::ensureDirectory(cacheDirPath);
     loadStorage();
 
     if (!openPage(firstPage, false)) {
@@ -4540,6 +4545,65 @@ JsonValue MiniappView::collectGamepadState() {
     }
     state.setMember("buttons", buttons);
     state.setMember("pressed", JsonValue::array(pressed));
+#ifdef __SWITCH__
+    // unified 状态把所有手柄合并成一份，双人游戏分不出 P1/P2。这里再用 hid
+    // 逐台读一遍放到 controllers 里；上面那份合并状态保留，老脚本不受影响。
+    static const HidNpadIdType kPadIds[] = {
+        HidNpadIdType_No1,  HidNpadIdType_No2, HidNpadIdType_No3,
+        HidNpadIdType_No4,  HidNpadIdType_No5, HidNpadIdType_No6,
+        HidNpadIdType_No7,  HidNpadIdType_No8, HidNpadIdType_Handheld,
+    };
+    struct HidButtonBinding {
+        const char* name;
+        u64 mask;
+    };
+    static const HidButtonBinding kHidButtons[] = {
+        {"a", HidNpadButton_A},        {"b", HidNpadButton_B},
+        {"x", HidNpadButton_X},        {"y", HidNpadButton_Y},
+        {"lb", HidNpadButton_L},       {"rb", HidNpadButton_R},
+        {"lt", HidNpadButton_ZL},      {"rt", HidNpadButton_ZR},
+        {"up", HidNpadButton_Up},      {"down", HidNpadButton_Down},
+        {"left", HidNpadButton_Left},  {"right", HidNpadButton_Right},
+        {"start", HidNpadButton_Plus}, {"back", HidNpadButton_Minus},
+        {"lsb", HidNpadButton_StickL}, {"rsb", HidNpadButton_StickR},
+    };
+    std::vector<JsonValue> controllers;
+    for (HidNpadIdType id : kPadIds) {
+        if (hidGetNpadStyleSet(id) == 0) continue;
+        PadState padState;
+        padInitialize(&padState, id);
+        padUpdate(&padState);
+        const u64 held = padGetButtons(&padState);
+        JsonValue item = JsonValue::object();
+        item.setMember("index",
+                       JsonValue::number(static_cast<double>(controllers.size())));
+        item.setMember("connected", JsonValue::boolean(true));
+        item.setMember("style", JsonValue::string(id == HidNpadIdType_Handheld
+                                                      ? "handheld"
+                                                      : "controller"));
+        JsonValue padButtons = JsonValue::object();
+        std::vector<JsonValue> padPressed;
+        for (const auto& binding : kHidButtons) {
+            const bool down = (held & binding.mask) != 0;
+            padButtons.setMember(binding.name, JsonValue::boolean(down));
+            if (down) padPressed.push_back(JsonValue::string(binding.name));
+        }
+        item.setMember("buttons", padButtons);
+        item.setMember("pressed", JsonValue::array(padPressed));
+        const HidAnalogStickState left = padGetStickPos(&padState, 0);
+        const HidAnalogStickState right = padGetStickPos(&padState, 1);
+        const auto norm = [](s32 value) {
+            const double scaled = value / (value < 0 ? 32768.0 : 32767.0);
+            return scaled < -1.0 ? -1.0 : (scaled > 1.0 ? 1.0 : scaled);
+        };
+        item.setMember("axes", JsonValue::array({JsonValue::number(norm(left.x)),
+                                                 JsonValue::number(norm(left.y)),
+                                                 JsonValue::number(norm(right.x)),
+                                                 JsonValue::number(norm(right.y))}));
+        controllers.push_back(item);
+    }
+    state.setMember("controllers", JsonValue::array(controllers));
+#endif
     return state;
 }
 
@@ -5725,6 +5789,20 @@ void MiniappView::storageClear() {
     std::error_code error;
     std::filesystem::remove_all(storageDir, error);
     nxkit::ensureDirectory(storageDir);
+}
+
+// borealis 的息屏接口是引用计数的，页面切换时不需要反复开关。
+void MiniappView::setKeepScreenOn(bool on) {
+    if (keepScreenOnHeld == on) return;
+    keepScreenOnHeld = on;
+    if (auto* platform = brls::Application::getPlatform()) {
+        platform->disableScreenDimming(on, "miniapp keep screen on", "nxminiapp");
+    }
+}
+
+std::string MiniappView::cacheDir() {
+    std::lock_guard<std::mutex> lock(hostStateMutex);
+    return cacheDirPath;
 }
 
 std::vector<std::string> MiniappView::storageKeys() {

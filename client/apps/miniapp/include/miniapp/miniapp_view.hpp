@@ -92,6 +92,8 @@ public:
     bool videoControl(const std::string& id, const std::string& action,
                       double value, const std::string& text = std::string()) override;
     JsonValue gamepadState() override;
+    void setKeepScreenOn(bool on) override;
+    std::string cacheDir() override;
     JsonValue motionState() override;
     void rumblePlay(double lowFreq, double highFreq, double lowAmp, double highAmp,
                     double durationMs) override;
@@ -399,6 +401,10 @@ private:
     std::map<std::string, std::string> storageValues;
     std::string storageDir;
     std::string storageFile;
+    /// 小程序私有缓存目录：wx.downloadFile 的文件落在这里。
+    std::string cacheDirPath;
+    /// false 表示没有持有息屏锁，避免重复 release。
+    bool keepScreenOnHeld = false;
     std::string clipboardText;
 
     float rpxScale = 1.0f;

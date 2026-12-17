@@ -122,6 +122,11 @@ public:
     /// wx.getGamepadState：当前手柄按键与摇杆轴。
     virtual JsonValue gamepadState() { return JsonValue::object(); }
 
+    /// wx.setKeepScreenOn：true 时阻止系统息屏（引用由宿主自己管）。
+    virtual void setKeepScreenOn(bool /*on*/) {}
+    /// 小程序私有缓存目录，downloadFile 落盘用；空表示不可用。
+    virtual std::string cacheDir() { return {}; }
+
     /// wx.nx.motion.state：六轴体感快照（陀螺仪 / 加速度 / 角度）。
     virtual JsonValue motionState() { return JsonValue::object(); }
 

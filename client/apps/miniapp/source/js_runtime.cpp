@@ -18,6 +18,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <deque>
+#include <fstream>
+#include <functional>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -1566,6 +1568,127 @@ struct RuntimeBridge {
         return runtime->valueFromJson(runtime->host->gamepadState());
     }
 
+    // ---- 屏幕常亮 ----
+
+    static JSValue wxSetKeepScreenOn(JSContext* ctx, JSValueConst, int argc,
+                                     JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        bool on = false;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            JSValue value = JS_GetPropertyStr(ctx, argv[0], "keepScreenOn");
+            on = JS_ToBool(ctx, value) > 0;
+            JS_FreeValue(ctx, value);
+        }
+        runtime->host->setKeepScreenOn(on);
+        return JS_UNDEFINED;
+    }
+
+    // ---- 下载 ----
+
+    static JSValue wxDownloadFile(JSContext* ctx, JSValueConst, int argc,
+                                  JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+
+        JSValue urlValue = JS_GetPropertyStr(ctx, argv[0], "url");
+        JSValue headerValue = JS_GetPropertyStr(ctx, argv[0], "header");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        const std::string url = toStd(ctx, urlValue);
+
+        std::map<std::string, std::string> headers;
+        bool ok = false;
+        if (!JS_IsUndefined(headerValue) && !JS_IsNull(headerValue)) {
+            std::string headerText = runtime->serializeJs(headerValue, &ok);
+            if (ok) {
+                JsonValue headerJson = parseJson(headerText);
+                for (const auto& entry : headerJson.asObject()) {
+                    headers[entry.first] = scalarText(entry.second);
+                }
+            }
+        }
+
+        JSValue successDup = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success)
+                                                         : JS_UNDEFINED;
+        JSValue failDup = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
+        JSValue completeDup = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
+                                                           : JS_UNDEFINED;
+
+        // 落盘文件名：URL 最后一段 + 全量地址的哈希，避免不同站点同名文件互撞。
+        std::string name = url;
+        const size_t query = name.find_first_of("?#");
+        if (query != std::string::npos) name = name.substr(0, query);
+        const size_t slash = name.find_last_of('/');
+        if (slash != std::string::npos) name = name.substr(slash + 1);
+        if (name.empty() || name.size() > 64) name = "file";
+        const std::string dir = runtime->host->cacheDir();
+        const std::string path =
+            dir.empty() ? std::string()
+                        : dir + "/" +
+                              std::to_string(static_cast<unsigned long long>(
+                                  std::hash<std::string>{}(url))) +
+                              "-" + name;
+
+        std::weak_ptr<bool> weak = runtime->alive;
+        std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
+
+        runtime->host->httpRequest(
+            "GET", url, headers, "", 60000,
+            [runtime, weak, rtWeak, path, successDup, failDup, completeDup](
+                bool transportOk, int status, const std::string& body,
+                const std::map<std::string, std::string>&,
+                const std::map<std::string, std::string>&,
+                const std::string& error) {
+                // 文件写入在 worker 线程完成，回调再回主线程。
+                std::string failure;
+                if (!transportOk) {
+                    failure = "downloadFile:fail";
+                    if (!error.empty()) failure += " " + error;
+                } else if (status < 200 || status >= 300) {
+                    failure = "downloadFile:fail http " + std::to_string(status);
+                } else if (path.empty()) {
+                    failure = "downloadFile:fail no cache dir";
+                } else {
+                    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                    if (out) {
+                        out.write(body.data(), static_cast<std::streamsize>(body.size()));
+                    }
+                    if (!out) failure = "downloadFile:fail cannot write " + path;
+                }
+
+                auto rt = rtWeak.lock();
+                if (!rt) return;
+                rt->postToScript([runtime, weak, path, status, failure, successDup,
+                                  failDup, completeDup]() {
+                    auto token = weak.lock();
+                    if (!token || !*token || !runtime->context) return;
+                    JSContext* ctx = runtime->context;
+                    if (!failure.empty()) {
+                        JSValue failed = JS_NewObject(ctx);
+                        JS_SetPropertyStr(ctx, failed, "errMsg",
+                                          JS_NewString(ctx, failure.c_str()));
+                        invoke(runtime, failDup, runtime->page, 1, &failed);
+                        invoke(runtime, completeDup, runtime->page, 1, &failed);
+                        JS_FreeValue(ctx, failed);
+                        return;
+                    }
+                    JSValue result = JS_NewObject(ctx);
+                    JS_SetPropertyStr(ctx, result, "tempFilePath",
+                                      JS_NewString(ctx, path.c_str()));
+                    JS_SetPropertyStr(ctx, result, "statusCode",
+                                      JS_NewInt32(ctx, status));
+                    invoke(runtime, successDup, runtime->page, 1, &result);
+                    invoke(runtime, completeDup, runtime->page, 1, &result);
+                    JS_FreeValue(ctx, result);
+                });
+            });
+        return JS_UNDEFINED;
+    }
+
     // ---- wx.nx：Switch 硬件能力（六轴 / HD 震动 / 红外 / NFC） ----
 
     static double numberField(JSContext* ctx, JSValueConst object, const char* key,
@@ -2383,7 +2506,7 @@ void JsRuntime::installWx() {
     set("getUpdateManager", RuntimeBridge::wxGetUpdateManager, 0);
 
     for (const char* name : {"setNavigationBarColor", "showNavigationBarLoading",
-                             "hideNavigationBarLoading", "setKeepScreenOn",
+                             "hideNavigationBarLoading",
                              "setPreferredFramesPerSecond", "reportAnalytics",
                              "reportEvent", "onAppShow", "onAppHide", "onError",
                              "onUnhandledRejection", "offAppShow", "offAppHide",
@@ -2404,6 +2527,8 @@ void JsRuntime::installWx() {
     set("createVideoContext", RuntimeBridge::wxCreateVideoContext, 1);
     set("createCanvasContext", RuntimeBridge::wxCreateCanvasContext, 1);
     set("getGamepadState", RuntimeBridge::wxGetGamepadState, 0);
+    set("setKeepScreenOn", RuntimeBridge::wxSetKeepScreenOn, 1);
+    set("downloadFile", RuntimeBridge::wxDownloadFile, 1);
     set("connectSocket", RuntimeBridge::wxConnectSocket, 1);
     set("createInnerAudioContext", RuntimeBridge::wxCreateInnerAudioContext, 0);
     set("navigateTo", RuntimeBridge::wxNavigateTo, 1);

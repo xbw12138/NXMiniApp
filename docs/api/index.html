@@ -32,6 +32,8 @@
       <thead><tr><th>接口</th><th>参数</th><th>回调</th></tr></thead>
       <tbody>
         <tr><td><code>wx.request</code></td><td><code>url</code>、<code>method</code>（GET/HEAD/POST/PUT/DELETE/PATCH）、<code>data</code>、<code>header</code>、<code>timeout</code>（毫秒，默认 60000）、<code>responseType</code>（<code>text</code> / <code>arraybuffer</code>）</td><td><code>success({ data, statusCode, header, cookies })</code> / <code>fail({ errMsg, statusCode, data, header })</code> / <code>complete()</code></td></tr>
+        <tr><td><code>wx.downloadFile</code></td><td><code>url</code>、<code>header</code></td><td>下载到小程序私有缓存目录，<code>success({ tempFilePath, statusCode })</code>；<code>tempFilePath</code> 可直接给 <code>&lt;image src&gt;</code>、<code>wx.playVoice</code> 或 canvas 的 <code>drawImage</code>。文件按 URL 哈希命名，重复下载会覆盖，退出小程序不会自动清理</td></tr>
+        <tr><td><code>wx.setKeepScreenOn({ keepScreenOn })</code></td><td><code>keepScreenOn</code>：布尔</td><td>阻止播放/游戏过程中系统自动息屏；视频播放和退出小程序时容器会自动释放，脚本无需手动还原</td></tr>
         <tr><td><code>wx.getNetworkType</code></td><td>—</td><td><code>success({ networkType })</code>，值为 <code>wifi</code> / <code>ethernet</code> / <code>none</code></td></tr>
         <tr><td><code>wx.onNetworkStatusChange</code></td><td><code>callback({ isConnected, networkType })</code></td><td>网络类型变化时触发（约 2 秒轮询一次）；<code>wx.offNetworkStatusChange</code> 取消</td></tr>
       </tbody>
@@ -156,7 +158,7 @@ wx.media.library({
     <table>
       <thead><tr><th>接口</th><th>参数</th><th>说明</th></tr></thead>
       <tbody>
-        <tr><td><code>wx.getGamepadState()</code></td><td>—</td><td>同步返回 <code>{ connected, axes: [LX, LY, RX, RY], buttons: { a, b, x, y, lb, rb, lt, rt, up, down, left, right, start, back, lsb, rsb }, pressed: [...] }</code>；摇杆取值 <code>-1..1</code>，适合在 <code>requestAnimationFrame</code> 循环里逐帧读取</td></tr>
+        <tr><td><code>wx.getGamepadState()</code></td><td>—</td><td>同步返回 <code>{ connected, axes: [LX, LY, RX, RY], buttons: { a, b, x, y, lb, rb, lt, rt, up, down, left, right, start, back, lsb, rsb }, pressed: [...], controllers: [...] }</code>；摇杆取值 <code>-1..1</code>。<code>controllers</code> 是逐台手柄的独立状态 <code>{ index, style, connected, buttons, pressed, axes }</code>，做双人游戏时按 <code>index</code> 区分 P1/P2；上面的顶层字段是所有手柄合并后的结果，用于兼容单人手柄场景</td></tr>
         <tr><td><code>requestAnimationFrame(fn)</code></td><td><code>fn(timestamp)</code></td><td>每帧回调一次（容器 tick 驱动），返回可用于 <code>cancelAnimationFrame</code> 的 id；回调里需要再次注册才会持续触发</td></tr>
         <tr><td><code>cancelAnimationFrame(id)</code></td><td><code>id</code></td><td>取消尚未执行的帧回调</td></tr>
         <tr><td><code>wx.connectSocket({ url })</code></td><td><code>url</code> 支持 <code>ws://</code> 与 <code>wss://</code></td><td>返回 SocketTask：<code>onOpen(cb)</code> / <code>onMessage(cb)</code> / <code>onError(cb)</code> / <code>onClose(cb)</code> / <code>send({ data })</code> / <code>close()</code>。网络线程收包，回调在主线程按帧派发</td></tr>
