@@ -70,14 +70,69 @@ var STORE_KEY = 'ctv_ch';
 var SRC_KEY = 'ctv_src';
 var SRC_AT_KEY = 'ctv_src_at';
 var SRC_URL = 'http://ecfun.cc/api/v1/tv/channels';
+// 主数据源：m3u 播放列表。同一频道往往有七八条线路，坏一条还能往下换。
+var M3U_URL = 'https://ecfun.cc/iptv/m3u';
 var SRC_TTL = 6 * 3600 * 1000;
-var CONNECT_TIMEOUT = 12000;
+// 每条频道最多保留的线路数：越多越不容易断，但换台时最多多试几条。
+var MAX_LINES = 6;
+// 一直等不到 play 就换线，12 秒太久，8 秒足够区分「慢」和「坏」。
+var CONNECT_TIMEOUT = 8000;
 
 function indexOfNo(no) {
   for (var i = 0; i < CHANNELS.length; i++) {
     if (CHANNELS[i].no === no) return i;
   }
   return -1;
+}
+
+// 频道名归一化：CCTV-1 / CCTV1 / CCTV 1 / CCTV1高清 都归到 cctv1。
+function normName(name) {
+  return String(name || '')
+    .replace(/\s+/g, '')
+    .replace(/[-_]/g, '')
+    .replace(/(高清|超清|蓝光|HD|FHD|4K|8K)$/i, '')
+    .toUpperCase();
+}
+
+// 解析 m3u：#EXTINF 行逗号后面是频道名，下一行是地址；按名字聚合线路并去重。
+// 域名线路通常比裸 IP 的海外中转快，排序时让 https、域名排在前面。
+function parseM3U(text) {
+  var out = [];
+  var byName = {};
+  var lines = String(text || '').split(/\r?\n/);
+  var pending = '';
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].replace(/^\s+|\s+$/g, '');
+    if (!line) continue;
+    if (line.indexOf('#EXTINF') === 0) {
+      var comma = line.indexOf(',');
+      var title = comma >= 0 ? line.slice(comma + 1).replace(/^\s+|\s+$/g, '') : '';
+      var attr = comma >= 0 ? line.slice(0, comma) : line;
+      var tvg = /tvg-name="([^"]*)"/i.exec(attr);
+      pending = title || (tvg ? tvg[1] : '');
+      continue;
+    }
+    if (line.charAt(0) === '#') continue;
+    if (!pending) continue;
+    var key = normName(pending);
+    if (!key) { pending = ''; continue; }
+    var item = byName[key];
+    if (!item) {
+      item = { name: pending, urls: [] };
+      byName[key] = item;
+      out.push(item);
+    }
+    if (item.urls.indexOf(line) < 0 && item.urls.length < MAX_LINES) item.urls.push(line);
+    pending = '';
+  }
+  for (var j = 0; j < out.length; j++) {
+    out[j].urls.sort(function(a, b) {
+      var sa = a.indexOf('https://') === 0 ? 2 : (/^http:\/\/\d/.test(a) ? 0 : 1);
+      var sb = b.indexOf('https://') === 0 ? 2 : (/^http:\/\/\d/.test(b) ? 0 : 1);
+      return sb - sa;
+    });
+  }
+  return out;
 }
 
 Page({
@@ -182,26 +237,39 @@ Page({
   },
 
   // 按频道名覆盖线路；skipName 用于跳过正在播放的频道，避免切线路错位。
+  // 内置线路排在前面（人工筛过），m3u 的线路补在后面凑够上限：
+  // 三条线路全废就断信号，多备几条能显著减少「这个台看不了」的情况。
   mergeSources: function(list, skipName) {
     if (!list || !list.length) return 0;
-    var map = {};
+    var exact = {};
+    var loose = {};
     for (var i = 0; i < list.length; i++) {
       var item = list[i];
-      if (item && item.name && item.urls && item.urls.length) map[item.name] = item.urls;
+      if (!item || !item.name || !item.urls || !item.urls.length) continue;
+      exact[item.name] = item.urls;
+      var key = normName(item.name);
+      if (key && !loose[key]) loose[key] = item.urls;
     }
     var applied = 0;
     for (var j = 0; j < CHANNELS.length; j++) {
       var ch = CHANNELS[j];
-      var urls = map[ch.name];
-      if (urls && ch.name !== skipName) {
-        ch.urls = urls.slice(0, 3);
+      if (ch.name === skipName) continue;
+      var urls = exact[ch.name] || loose[normName(ch.name)];
+      if (!urls || !urls.length) continue;
+      var merged = (ch.urls || []).slice(0, MAX_LINES);
+      for (var k = 0; k < urls.length && merged.length < MAX_LINES; k++) {
+        if (merged.indexOf(urls[k]) < 0) merged.push(urls[k]);
+      }
+      if (merged.length) {
+        ch.urls = merged;
         applied++;
       }
     }
     return applied;
   },
 
-  // 服务端抓取并缓存最新线路，6 小时内不重复请求；失败完全静默。
+  // 抓取并缓存最新线路，6 小时内不重复请求；失败完全静默。
+  // 优先拉 m3u（线路多、覆盖全），解析不出东西再退回旧的 JSON 接口。
   refreshSources: function() {
     if (!wx.request) return;
     var last = 0;
@@ -209,6 +277,28 @@ Page({
     var now = Date.now();
     if (last && now - last < SRC_TTL) return;
     var self = this;
+    var save = function(list) {
+      if (!list || list.length < 10) return false;
+      try {
+        wx.setStorageSync(SRC_KEY, JSON.stringify({ list: list }));
+        wx.setStorageSync(SRC_AT_KEY, now);
+      } catch (e) {}
+      self.mergeSources(list, self.cur ? self.cur.name : '');
+      return true;
+    };
+    var fallback = function() { self.refreshJsonSources(save); };
+    wx.request({
+      url: M3U_URL,
+      method: 'GET',
+      success: function(res) {
+        var body = res && res.data;
+        if (typeof body !== 'string' || !save(parseM3U(body))) fallback();
+      },
+      fail: fallback
+    });
+  },
+
+  refreshJsonSources: function(save) {
     wx.request({
       url: SRC_URL,
       method: 'GET',
@@ -224,12 +314,7 @@ Page({
           if (!c || !c.name || !c.urls || !c.urls.length) continue;
           list.push({ name: c.name, urls: c.urls });
         }
-        if (list.length < 10) return;
-        try {
-          wx.setStorageSync(SRC_KEY, JSON.stringify({ list: list }));
-          wx.setStorageSync(SRC_AT_KEY, now);
-        } catch (e) {}
-        self.mergeSources(list, self.cur ? self.cur.name : '');
+        save(list);
       }
     });
   },
@@ -319,6 +404,14 @@ Page({
 
   onWaiting: function() {
     this.setData({ status: '缓冲中…', live: false });
+    // HLS 卡住时通常不报 error，只是 waiting 反复触发、画面一直不动。
+    // 等 8 秒还没有 onPlay 就换下一条线路，否则会一直黑屏。
+    if (this.bufferTimer) return;
+    var self = this;
+    this.bufferTimer = setTimeout(function() {
+      self.bufferTimer = null;
+      self.nextLine();
+    }, 8000);
   },
 
   onEnded: function() {
@@ -534,6 +627,10 @@ Page({
     if (this.watchTimer) {
       clearTimeout(this.watchTimer);
       this.watchTimer = null;
+    }
+    if (this.bufferTimer) {
+      clearTimeout(this.bufferTimer);
+      this.bufferTimer = null;
     }
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
