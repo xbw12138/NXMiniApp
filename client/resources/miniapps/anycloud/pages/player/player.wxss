@@ -1,0 +1,58 @@
+.stage {
+  width: 100%;
+  height: 430px;
+  background-color: #05080c;
+  border-radius: 16px;
+  margin-bottom: 10px;
+}
+
+.player {
+  width: 100%;
+  height: 430px;
+  border-radius: 16px;
+}
+
+.stage-empty {
+  width: 100%;
+  height: 430px;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage-ring {
+  width: 64px;
+  height: 64px;
+  border-radius: 32px;
+  border: 3px solid #2a3a4d;
+  margin-bottom: 14px;
+}
+
+.stage-title {
+  font-size: 26px;
+  color: #dbe6f2;
+}
+
+.stage-text {
+  font-size: 19px;
+  color: #7d8a99;
+  margin-top: 8px;
+  margin-bottom: 14px;
+}
+
+.ctrls {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.audiobar {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.audiobar-label {
+  font-size: 18px;
+  color: #6b7785;
+  margin-right: 8px;
+}

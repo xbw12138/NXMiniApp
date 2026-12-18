@@ -1,0 +1,321 @@
+// 文件页：按目录浏览当前数据源，处理打开 / 收藏 / 下载 / 重命名 / 删除。
+
+Page({
+  data: {
+    tab: 'files',
+    sources: [],
+    sourceId: '',
+    sourceName: '未选择数据源',
+    sourceType: '',
+    path: '/',
+    items: [],
+    crumbs: '',
+    subtitle: '',
+    loading: false,
+    errMsg: '',
+    panel: false,
+    panelMode: 'mkdir',
+    panelTitle: '',
+    panelValue: ''
+  },
+
+  onLoad(query) {
+    var app = getApp();
+    var src = app.currentSource(query && query.sourceId);
+    var path = (query && query.path) ? decodeURIComponent(query.path) : '/';
+    this.renderSources();
+    if (!src) {
+      this.setData({
+        sources: [],
+        sourceId: '',
+        sourceName: '还没有数据源',
+        subtitle: '先到「设置」里添加 WebDAV / SMB / 本地目录',
+        items: [],
+        crumbs: ''
+      });
+      return;
+    }
+    this.setData({
+      sourceId: src.id,
+      sourceName: src.name || src.type,
+      sourceType: src.type,
+      path: path
+    });
+    this.load(path, src);
+  },
+
+  onShow() {
+    // 从设置页改完数据源回来时，源可能已经变了
+    this.renderSources();
+  },
+
+  renderSources() {
+    var app = getApp();
+    var list = app.sources();
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      out.push({ id: list[i].id, name: list[i].name || list[i].type });
+    }
+    this.setData({ sources: out });
+  },
+
+  currentSource() {
+    var app = getApp();
+    return app.sourceById(this.data.sourceId) || app.currentSource('');
+  },
+
+  load(path, src) {
+    var app = getApp();
+    var source = src || this.currentSource();
+    if (!source) {
+      this.setData({ items: [], loading: false });
+      return;
+    }
+    var self = this;
+    var dir = app.normPath(path || '/');
+    this.setData({
+      loading: true,
+      errMsg: '',
+      items: [],
+      sourceId: source.id,
+      sourceName: source.name || source.type,
+      sourceType: source.type,
+      path: dir,
+      subtitle: '正在读取…',
+      crumbs: (source.name || source.type) + ' · ' + app.displayPath(dir)
+    });
+    app.listDir(source, dir).then(function (raw) {
+      var items = app.decorate(raw);
+      for (var i = 0; i < items.length; i++) {
+        if (app.isFavorite(source.id, items[i].path)) items[i].metaText = '★ ' + items[i].metaText;
+      }
+      var dirs = 0;
+      for (var j = 0; j < items.length; j++) if (items[j].isDir) dirs++;
+      self.setData({
+        loading: false,
+        items: items,
+        subtitle: items.length + ' 项（' + dirs + ' 个文件夹）'
+      });
+    }).catch(function (err) {
+      self.setData({
+        loading: false,
+        items: [],
+        subtitle: '读取失败',
+        errMsg: (err && err.message) || '读取目录失败'
+      });
+    });
+  },
+
+  onRefresh() {
+    this.load(this.data.path);
+  },
+
+  goUp() {
+    var app = getApp();
+    if (this.data.path === '/') {
+      getApp().toast('已经在顶层目录');
+      return;
+    }
+    this.load(app.parentPath(this.data.path));
+  },
+
+  onPickSource(e) {
+    var app = getApp();
+    var id = e.currentTarget.dataset.id;
+    var src = app.sourceById(id);
+    if (!src) return;
+    app.setDefaultSource(id);
+    this.load('/', src);
+  },
+
+  onItem(e) {
+    var app = getApp();
+    var index = Number(e.currentTarget.dataset.index);
+    var item = this.data.items[index];
+    if (!item) return;
+    var source = this.currentSource();
+    if (!source) return;
+    if (item.isDir) {
+      this.load(item.path, source);
+      return;
+    }
+    app.recordRecent({
+      sourceId: source.id, sourceName: source.name,
+      path: item.path, name: item.name, kind: item.kind, size: item.size
+    });
+    app.openItem(source, item, 'files');
+  },
+
+  onMore(e) {
+    var app = getApp();
+    var index = Number(e.currentTarget.dataset.index);
+    var item = this.data.items[index];
+    if (!item) return;
+    var self = this;
+    var fav = app.isFavorite(this.data.sourceId, item.path);
+    var options = item.isDir
+      ? ['打开', fav ? '取消收藏' : '收藏', '重命名', '删除', '信息']
+      : ['打开', fav ? '取消收藏' : '收藏', '下载到 SD 卡', '重命名', '删除', '信息'];
+    wx.showActionSheet({
+      alertText: item.name,
+      itemList: options,
+      success: function (res) {
+        var label = options[res.tapIndex];
+        if (label === '打开') self.onItem({ currentTarget: { dataset: { index: index } } });
+        else if (label === '收藏' || label === '取消收藏') self.toggleFavorite(item);
+        else if (label === '下载到 SD 卡') self.download(item);
+        else if (label === '重命名') self.openPanel('rename', item);
+        else if (label === '删除') self.removeItem(item);
+        else if (label === '信息') self.showInfo(item);
+      }
+    });
+  },
+
+  toggleFavorite(item) {
+    var app = getApp();
+    var source = this.currentSource();
+    if (!source) return;
+    var added = app.toggleFavorite({
+      sourceId: source.id, sourceName: source.name,
+      path: item.path, name: item.name, kind: item.kind, size: item.size
+    });
+    app.toast(added ? '已收藏' : '已取消收藏');
+    this.load(this.data.path);
+  },
+
+  download(item) {
+    var app = getApp();
+    var source = this.currentSource();
+    if (!source) return;
+    var task = app.enqueueDownload(source, item);
+    app.toast('已加入传输：' + task.name);
+  },
+
+  showInfo(item) {
+    var app = getApp();
+    app.alert(item.name,
+      '类型：' + app.kindLabel(item.kind) + '\n' +
+      '大小：' + (item.isDir ? '文件夹' : app.fmtSize(item.size)) + '\n' +
+      '修改：' + (app.fmtTime(item.mtime) || '未知') + '\n' +
+      '路径：' + item.path);
+  },
+
+  openPanel(mode, item) {
+    this.setData({
+      panel: true,
+      panelMode: mode,
+      panelTitle: mode === 'mkdir' ? '新建文件夹（在当前目录）' : '重命名为',
+      panelValue: mode === 'rename' ? item.name : '',
+      panelPath: item ? item.path : ''
+    });
+  },
+
+  toggleCreate() {
+    if (this.data.panel) {
+      this.setData({ panel: false });
+      return;
+    }
+    this.openPanel('mkdir', null);
+  },
+
+  onPanelInput(e) {
+    this.setData({ panelValue: (e.detail && e.detail.value) || '' });
+  },
+
+  cancelPanel() {
+    this.setData({ panel: false });
+  },
+
+  confirmPanel() {
+    var app = getApp();
+    var source = this.currentSource();
+    var value = String(this.data.panelValue || '').trim();
+    if (!source) return;
+    if (!value) {
+      app.toast('名称不能为空');
+      return;
+    }
+    var self = this;
+    var done = function () {
+      self.setData({ panel: false });
+      self.load(self.data.path, source);
+    };
+    var failed = function (err) {
+      app.alert('操作失败', (err && err.message) || '请稍后重试');
+    };
+    if (this.data.panelMode === 'mkdir') {
+      var target = app.joinPath(this.data.path, value);
+      if (source.type === 'local') {
+        try {
+          wx.nx.storage.mkdir(target, true);
+          app.toast('已创建');
+          done();
+        } catch (e) {
+          failed(new Error('创建目录失败'));
+        }
+      } else if (source.type === 'webdav') {
+        app.wdMkdir(source, target).then(function () {
+          app.toast('已创建');
+          done();
+        }).catch(failed);
+      } else {
+        app.toast('SMB 共享暂不支持新建目录');
+      }
+      return;
+    }
+
+    var from = this.data.panelPath;
+    var to = app.joinPath(app.parentPath(from), value);
+    if (source.type === 'local') {
+      try {
+        wx.nx.storage.rename(from, to);
+        app.toast('已重命名');
+        done();
+      } catch (e) {
+        failed(new Error('重命名失败'));
+      }
+    } else if (source.type === 'webdav') {
+      app.wdMove(source, from, to, true).then(function () {
+        app.toast('已重命名');
+        done();
+      }).catch(failed);
+    } else {
+      app.toast('SMB 共享暂不支持重命名');
+    }
+  },
+
+  removeItem(item) {
+    var app = getApp();
+    var source = this.currentSource();
+    if (!source) return;
+    var self = this;
+    app.confirm('删除确认', '确定删除「' + item.name + '」吗？此操作不可恢复。', function () {
+      if (source.type === 'local') {
+        try {
+          wx.nx.storage.unlink(item.path);
+          app.toast('已删除');
+          self.load(self.data.path, source);
+        } catch (e) {
+          app.alert('删除失败', '本地目录暂不支持删除文件夹，请用文件管理器处理');
+        }
+      } else if (source.type === 'webdav') {
+        app.wdRemove(source, item.path).then(function () {
+          app.toast('已删除');
+          self.load(self.data.path, source);
+        }).catch(function (err) {
+          app.alert('删除失败', (err && err.message) || '请稍后重试');
+        });
+      } else {
+        app.toast('SMB 共享暂不支持删除');
+      }
+    });
+  },
+
+  goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },
+  goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); },
+  goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); },
+
+  retry() {
+    this.load(this.data.path);
+  }
+});

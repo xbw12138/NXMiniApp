@@ -1,0 +1,107 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">数据源配置</text>
+    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回设置</text></view>
+    <view class="side-foot">
+      <text class="side-hint">WebDAV 需完整地址</text>
+      <text class="side-hint">SMB 填服务器与共享名</text>
+      <text class="side-hint">本地目录即 SD 卡</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">{{id ? '编辑数据源' : '新增数据源'}}</text>
+        <text class="subtitle">{{hint}}</text>
+      </view>
+      <view class="actions">
+        <view class="chip chip-on" bindtap="onTest"><text class="chip-on-text">{{testing ? '连接中…' : '测试连接'}}</text></view>
+        <view class="chip" bindtap="onSave"><text class="chip-text">保存</text></view>
+        <view class="chip chip-warn" wx:if="{{id}}" bindtap="onDelete"><text class="chip-text">删除</text></view>
+      </view>
+    </view>
+
+    <view class="panel">
+      <text class="panel-title">类型</text>
+      <view class="actions" style="margin-bottom: 10px;">
+        <view class="chip {{type === 'webdav' ? 'chip-on' : ''}}" data-type="webdav" bindtap="onPickType">
+          <text class="chip-text {{type === 'webdav' ? 'chip-on-text' : ''}}">WebDAV</text>
+        </view>
+        <view class="chip {{type === 'smb' ? 'chip-on' : ''}}" data-type="smb" bindtap="onPickType">
+          <text class="chip-text {{type === 'smb' ? 'chip-on-text' : ''}}">SMB</text>
+        </view>
+        <view class="chip {{type === 'local' ? 'chip-on' : ''}}" data-type="local" bindtap="onPickType">
+          <text class="chip-text {{type === 'local' ? 'chip-on-text' : ''}}">本地目录</text>
+        </view>
+      </view>
+
+      <view class="form-row">
+        <text class="form-label">名称</text>
+        <input class="input" value="{{name}}" placeholder="显示名称" data-field="name"
+               bindinput="onInput" autofocus="{{true}}"/>
+      </view>
+
+      <view wx:if="{{type === 'webdav'}}">
+        <view class="form-row">
+          <text class="form-label">服务器地址</text>
+          <input class="input" value="{{url}}" placeholder="https://example.com/dav" data-field="url"
+                 bindinput="onInput"/>
+        </view>
+        <view class="form-row">
+          <text class="form-label">用户名</text>
+          <input class="input" value="{{user}}" placeholder="留空表示匿名" data-field="user"
+                 bindinput="onInput"/>
+        </view>
+        <view class="form-row">
+          <text class="form-label">密码</text>
+          <input class="input" value="{{pass}}" placeholder="密码" data-field="pass"
+                 bindinput="onInput"/>
+        </view>
+      </view>
+
+      <view wx:if="{{type === 'smb'}}">
+        <view class="form-row">
+          <text class="form-label">服务器</text>
+          <input class="input" value="{{server}}" placeholder="192.168.1.10" data-field="server"
+                 bindinput="onInput"/>
+        </view>
+        <view class="form-row">
+          <text class="form-label">共享名</text>
+          <input class="input" value="{{share}}" placeholder="movies" data-field="share"
+                 bindinput="onInput"/>
+        </view>
+        <view class="form-row">
+          <text class="form-label">用户名</text>
+          <input class="input" value="{{user}}" placeholder="可留空" data-field="user"
+                 bindinput="onInput"/>
+        </view>
+        <view class="form-row">
+          <text class="form-label">密码</text>
+          <input class="input" value="{{pass}}" placeholder="可留空" data-field="pass"
+                 bindinput="onInput"/>
+        </view>
+        <view class="form-row">
+          <text class="form-label">域</text>
+          <input class="input" value="{{domain}}" placeholder="一般留空" data-field="domain"
+                 bindinput="onInput"/>
+        </view>
+      </view>
+
+      <view wx:if="{{type === 'local'}}">
+        <view class="form-row">
+          <text class="form-label">根目录</text>
+          <input class="input" value="{{root}}" placeholder="/" data-field="root"
+                 bindinput="onInput"/>
+        </view>
+        <text class="row-meta">提示：/ 是 SD 卡根目录，视频与字幕可直接在线播放，无需下载。</text>
+      </view>
+    </view>
+
+    <view class="hintbar">
+      <text class="hint">A 输入框会弹出系统键盘</text>
+      <text class="hint">先测试连接再保存，排查更省事</text>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,292 @@
+/* AnyCloud 全局样式：暗色控台风格，左侧固定导航 + 右侧内容区 */
+
+.page {
+  width: 1280px;
+  height: 720px;
+  flex-direction: row;
+  background-color: #0b0e12;
+}
+
+.sidebar {
+  width: 196px;
+  height: 720px;
+  flex-direction: column;
+  background-color: #0f141a;
+  padding: 22px 14px 18px 14px;
+}
+
+.brand {
+  font-size: 32px;
+  font-weight: bold;
+  color: #f2f6fa;
+}
+
+.brand-sub {
+  font-size: 17px;
+  color: #64717f;
+  margin-top: 2px;
+  margin-bottom: 18px;
+}
+
+.nav-item {
+  height: 52px;
+  border-radius: 12px;
+  padding-left: 16px;
+  padding-right: 16px;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 6px;
+  background-color: #0f141a;
+}
+
+.nav-on {
+  background-color: #1b2a3c;
+}
+
+.nav-text {
+  font-size: 23px;
+  color: #96a3b2;
+}
+
+.nav-on-text {
+  color: #eaf3ff;
+  font-weight: bold;
+}
+
+.side-foot {
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.side-hint {
+  font-size: 16px;
+  color: #4f5b68;
+  line-height: 1.6;
+}
+
+.main {
+  flex: 1;
+  height: 720px;
+  flex-direction: column;
+  padding: 18px 22px 12px 22px;
+}
+
+.topbar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.top-left {
+  flex-direction: column;
+  flex: 1;
+}
+
+.title {
+  font-size: 30px;
+  font-weight: bold;
+  color: #f4f8fc;
+}
+
+.subtitle {
+  font-size: 17px;
+  color: #7d8a99;
+  margin-top: 3px;
+}
+
+.actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+.chip {
+  padding: 9px 16px 9px 16px;
+  border-radius: 18px;
+  background-color: #1a212a;
+  margin-left: 8px;
+}
+
+.chip-text {
+  font-size: 19px;
+  color: #b7c3d1;
+}
+
+.chip-on {
+  background-color: #24405f;
+}
+
+.chip-on-text {
+  color: #d6e9ff;
+}
+
+.chip-warn {
+  background-color: #3a2630;
+}
+
+.scroll {
+  flex: 1;
+  margin-bottom: 6px;
+}
+
+.row {
+  flex-direction: row;
+  align-items: center;
+  padding: 9px 14px 9px 14px;
+  border-radius: 13px;
+  background-color: #131920;
+  margin-bottom: 7px;
+}
+
+.row-main {
+  flex: 1;
+  flex-direction: column;
+  margin-left: 14px;
+  margin-right: 12px;
+}
+
+.row-name {
+  font-size: 23px;
+  color: #e8eff7;
+}
+
+.row-meta {
+  font-size: 17px;
+  color: #74808e;
+  margin-top: 2px;
+}
+
+.badge {
+  width: 74px;
+  height: 42px;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  background-color: #1e2836;
+}
+
+.badge-dir {
+  background-color: #23324a;
+}
+
+.badge-video {
+  background-color: #24384a;
+}
+
+.badge-audio {
+  background-color: #2c3348;
+}
+
+.badge-image {
+  background-color: #2a3a33;
+}
+
+.badge-pdf {
+  background-color: #3c2b2b;
+}
+
+.badge-text {
+  background-color: #2c2f3b;
+}
+
+.badge-text-label {
+  font-size: 18px;
+  color: #cfe0f5;
+}
+
+.row-action {
+  padding: 7px 13px 7px 13px;
+  border-radius: 14px;
+  background-color: #1c2531;
+}
+
+.row-action-text {
+  font-size: 17px;
+  color: #9fb0c2;
+}
+
+.dim {
+  color: #74808e;
+}
+
+.empty {
+  height: 300px;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-title {
+  font-size: 26px;
+  color: #b9c5d3;
+}
+
+.empty-text {
+  font-size: 18px;
+  color: #6b7785;
+  margin-top: 8px;
+}
+
+.hintbar {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.hint {
+  font-size: 16px;
+  color: #5b6672;
+  margin-right: 22px;
+}
+
+.panel {
+  background-color: #121820;
+  border-radius: 16px;
+  padding: 14px 16px 14px 16px;
+  margin-bottom: 10px;
+}
+
+.panel-title {
+  font-size: 20px;
+  color: #8d9aa8;
+  margin-bottom: 8px;
+}
+
+.bar {
+  height: 8px;
+  border-radius: 4px;
+  background-color: #1e2836;
+  margin-top: 6px;
+}
+
+.bar-fill {
+  height: 8px;
+  border-radius: 4px;
+  background-color: #3ea0ff;
+}
+
+.form-row {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.form-label {
+  width: 178px;
+  font-size: 20px;
+  color: #93a0ae;
+}
+
+.input {
+  flex: 1;
+  height: 56px;
+  background-color: #1a212a;
+  border-radius: 12px;
+  padding-left: 14px;
+  padding-right: 14px;
+  font-size: 21px;
+  color: #e8eff7;
+}
+
+.section {
+  margin-bottom: 12px;
+}

@@ -1,0 +1,11 @@
+.srcbar {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.srcbar-label {
+  font-size: 17px;
+  color: #5f6b78;
+  margin-right: 8px;
+}

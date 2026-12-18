@@ -1,0 +1,76 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">网盘 · 局域网 · 本地</text>
+    <view class="nav-item nav-on"><text class="nav-text nav-on-text">最近播放</text></view>
+    <view class="nav-item" bindtap="goFiles"><text class="nav-text">文件浏览</text></view>
+    <view class="nav-item" bindtap="goTransfers"><text class="nav-text">传输任务</text></view>
+    <view class="nav-item" bindtap="goSettings"><text class="nav-text">设置</text></view>
+    <view class="side-foot">
+      <text class="side-hint">方向键 移动</text>
+      <text class="side-hint">A 继续播放</text>
+      <text class="side-hint">⋯ 更多操作</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">最近播放</text>
+        <text class="subtitle">{{subtitle}}</text>
+      </view>
+      <view class="actions">
+        <view class="chip {{mode === 'recent' ? 'chip-on' : ''}}" data-mode="recent" bindtap="switchMode">
+          <text class="chip-text {{mode === 'recent' ? 'chip-on-text' : ''}}">最近</text>
+        </view>
+        <view class="chip {{mode === 'fav' ? 'chip-on' : ''}}" data-mode="fav" bindtap="switchMode">
+          <text class="chip-text {{mode === 'fav' ? 'chip-on-text' : ''}}">收藏</text>
+        </view>
+        <view class="chip chip-warn" bindtap="clearList"><text class="chip-text">清空</text></view>
+      </view>
+    </view>
+
+    <view class="panel" wx:if="{{watching.length > 0}}">
+      <text class="panel-title">继续观看</text>
+      <view wx:for="{{watching}}" wx:key="path"
+            class="row" data-index="{{item.index}}" bindtap="onItem" autofocus="{{index === 0}}">
+        <view class="badge badge-{{item.kind}}"><text class="badge-text-label">{{item.badge}}</text></view>
+        <view class="row-main">
+          <text class="row-name">{{item.name}}</text>
+          <text class="row-meta">{{item.metaText}}</text>
+          <view class="bar"><view class="bar-fill" style="width: {{item.progressWidth}}%;"></view></view>
+        </view>
+        <text class="resume">{{item.progressText}}</text>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" scroll-y="{{true}}">
+      <view wx:for="{{items}}" wx:key="path"
+            class="row" data-index="{{index}}" bindtap="onItem"
+            autofocus="{{watching.length === 0 && index === 0}}">
+        <view class="badge badge-{{item.kind}}"><text class="badge-text-label">{{item.badge}}</text></view>
+        <view class="row-main">
+          <text class="row-name {{item.missing ? 'missing' : ''}}">{{item.name}}</text>
+          <text class="row-meta">{{item.metaText}}</text>
+        </view>
+        <view class="row-action" catchtap="onMore" data-index="{{index}}">
+          <text class="row-action-text">⋯</text>
+        </view>
+      </view>
+
+      <view class="empty" wx:if="{{items.length === 0}}">
+        <text class="empty-title">{{mode === 'fav' ? '还没有收藏' : '还没有播放记录'}}</text>
+        <text class="empty-text">{{mode === 'fav' ? '在文件页按 ⋯ 收藏喜欢的影片或书' : (hasSources ? '去文件页挑一个视频开始播放吧' : '先在设置里添加一个数据源')}}</text>
+        <view class="actions">
+          <view class="chip chip-on" bindtap="goFiles"><text class="chip-on-text">去文件页</text></view>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="hintbar">
+      <text class="hint">A 打开 / 继续播放</text>
+      <text class="hint">⋯ 从头播放 / 移除</text>
+      <text class="hint">播放进度会自动记住</text>
+    </view>
+  </view>
+</view>

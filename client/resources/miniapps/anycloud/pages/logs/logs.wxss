@@ -1,0 +1,15 @@
+.log-ok {
+  background-color: #1f3a2c;
+}
+
+.log-warn {
+  background-color: #3a3320;
+}
+
+.log-fail {
+  background-color: #3a2426;
+}
+
+.row-name {
+  font-size: 19px;
+}

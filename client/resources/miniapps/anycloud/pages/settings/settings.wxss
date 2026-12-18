@@ -1,0 +1,6 @@
+.section-label {
+  font-size: 18px;
+  color: #5f6b78;
+  margin-bottom: 7px;
+  margin-top: 4px;
+}

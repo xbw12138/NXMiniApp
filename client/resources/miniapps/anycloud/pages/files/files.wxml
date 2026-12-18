@@ -1,0 +1,82 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">网盘 · 局域网 · 本地</text>
+    <view class="nav-item" bindtap="goRecent"><text class="nav-text">最近播放</text></view>
+    <view class="nav-item nav-on"><text class="nav-text nav-on-text">文件浏览</text></view>
+    <view class="nav-item" bindtap="goTransfers"><text class="nav-text">传输任务</text></view>
+    <view class="nav-item" bindtap="goSettings"><text class="nav-text">设置</text></view>
+    <view class="side-foot">
+      <text class="side-hint">方向键 移动</text>
+      <text class="side-hint">A 打开 / B 上一级</text>
+      <text class="side-hint">⋯ 更多操作</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">{{sourceName}}</text>
+        <text class="subtitle">{{errMsg ? errMsg : (crumbs + '  ·  ' + subtitle)}}</text>
+      </view>
+      <view class="actions">
+        <view class="chip" bindtap="goUp"><text class="chip-text">上一级</text></view>
+        <view class="chip" bindtap="onRefresh"><text class="chip-text">刷新</text></view>
+        <view class="chip" bindtap="toggleCreate"><text class="chip-text">{{panel ? '收起' : '新建文件夹'}}</text></view>
+      </view>
+    </view>
+
+    <view class="srcbar" wx:if="{{sources.length > 0}}">
+      <text class="srcbar-label">数据源</text>
+      <view wx:for="{{sources}}" wx:key="id"
+            class="chip {{item.id === sourceId ? 'chip-on' : ''}}"
+            data-id="{{item.id}}" bindtap="onPickSource">
+        <text class="chip-text {{item.id === sourceId ? 'chip-on-text' : ''}}">{{item.name}}</text>
+      </view>
+    </view>
+
+    <view class="panel" wx:if="{{panel}}">
+      <text class="panel-title">{{panelTitle}}</text>
+      <view class="form-row">
+        <input class="input" value="{{panelValue}}" placeholder="输入名称"
+               bindinput="onPanelInput" confirm-type="done" bindconfirm="confirmPanel"/>
+      </view>
+      <view class="actions">
+        <view class="chip chip-on" bindtap="confirmPanel"><text class="chip-on-text">确定</text></view>
+        <view class="chip" bindtap="cancelPanel"><text class="chip-text">取消</text></view>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" scroll-y="{{true}}">
+      <view wx:for="{{items}}" wx:key="path"
+            class="row" autofocus="{{index === 0}}"
+            data-index="{{index}}" bindtap="onItem">
+        <view class="badge badge-{{item.kind}}"><text class="badge-text-label">{{item.badge}}</text></view>
+        <view class="row-main">
+          <text class="row-name">{{item.name}}</text>
+          <text class="row-meta">{{item.metaText}}</text>
+        </view>
+        <view class="row-action" catchtap="onMore" data-index="{{index}}">
+          <text class="row-action-text">⋯</text>
+        </view>
+      </view>
+
+      <view class="empty" wx:if="{{items.length === 0 && !loading}}">
+        <text class="empty-title">{{errMsg ? '读取失败' : (sources.length === 0 ? '还没有数据源' : '这个目录是空的')}}</text>
+        <text class="empty-text">{{errMsg ? errMsg : (sources.length === 0 ? '到「设置」里添加 WebDAV / SMB / 本地目录' : '按 A 刷新试试')}}</text>
+        <view class="actions" wx:if="{{errMsg}}">
+          <view class="chip chip-on" bindtap="retry"><text class="chip-on-text">重试</text></view>
+        </view>
+        <view class="actions" wx:if="{{sources.length === 0}}">
+          <view class="chip chip-on" bindtap="goSettings"><text class="chip-on-text">去设置</text></view>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="hintbar">
+      <text class="hint">A 打开</text>
+      <text class="hint">B 返回上一级</text>
+      <text class="hint">⋯ 收藏 / 下载 / 重命名 / 删除</text>
+    </view>
+  </view>
+</view>

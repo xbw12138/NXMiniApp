@@ -1,0 +1,67 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">预览</text>
+    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回列表</text></view>
+    <view class="side-foot">
+      <text class="side-hint">方向键 翻页</text>
+      <text class="side-hint">A 上一页 / B 返回</text>
+      <text class="side-hint">{{statusText}}</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">{{title}}</text>
+        <text class="subtitle">{{subtitle}}  ·  {{statusText}}</text>
+      </view>
+      <view class="actions">
+        <view class="chip" bindtap="onPrev"><text class="chip-text">上一页</text></view>
+        <view class="chip" bindtap="onNext"><text class="chip-text">下一页</text></view>
+        <view class="chip" bindtap="download"><text class="chip-text">下载</text></view>
+        <view class="chip chip-warn" bindtap="onBack"><text class="chip-text">返回</text></view>
+      </view>
+    </view>
+
+    <view class="stage" wx:if="{{kind === 'image'}}">
+      <image wx:if="{{imgUrl}}" class="img" src="{{imgUrl}}" http-headers="{{imgHeaders}}" mode="aspectFit"/>
+      <view wx:if="{{!imgUrl}}" class="empty">
+        <text class="empty-title">{{errMsg ? '图片加载失败' : '正在加载图片'}}</text>
+        <text class="empty-text">{{errMsg || '请稍候…'}}</text>
+      </view>
+      <text class="counter">{{imgIndex + 1}} / {{imgCount}}</text>
+    </view>
+
+    <scroll-view class="textbox" scroll-y="{{true}}" wx:if="{{kind === 'text'}}">
+      <text class="textline" wx:for="{{textLines}}" wx:key="index">{{item}}</text>
+      <view class="empty" wx:if="{{textLines.length === 0}}">
+        <text class="empty-title">{{errMsg ? '读取失败' : '正在读取'}}</text>
+        <text class="empty-text">{{errMsg || '请稍候…'}}</text>
+      </view>
+    </scroll-view>
+
+    <view class="stage" wx:if="{{kind === 'pdf'}}">
+      <image wx:if="{{pdfImage}}" class="img" src="{{pdfImage}}" mode="aspectFit"/>
+      <view wx:if="{{!pdfImage}}" class="empty">
+        <text class="empty-title">{{errMsg ? 'PDF 无法显示' : '正在渲染'}}</text>
+        <text class="empty-text">{{errMsg || statusText || '请稍候…'}}</text>
+      </view>
+      <text class="counter" wx:if="{{pdfTotal > 0}}">{{pdfPage + 1}} / {{pdfTotal}}</text>
+    </view>
+
+    <view class="stage" wx:if="{{kind !== 'image' && kind !== 'text' && kind !== 'pdf'}}">
+      <view class="empty">
+        <text class="empty-title">{{title}}</text>
+        <text class="empty-text">{{errMsg || statusText || '这个类型暂不支持在线预览'}}</text>
+        <view class="actions">
+          <view class="chip chip-on" bindtap="download"><text class="chip-on-text">下载到 SD 卡</text></view>
+        </view>
+      </view>
+    </view>
+
+    <view class="hintbar">
+      <text class="hint">{{pathText}}</text>
+    </view>
+  </view>
+</view>

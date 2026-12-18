@@ -1,0 +1,85 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">正在播放</text>
+    <view class="nav-item nav-on"><text class="nav-text nav-on-text">播放器</text></view>
+    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回列表</text></view>
+    <view class="side-foot">
+      <text class="side-hint">{{sourceName}}</text>
+      <text class="side-hint">{{timeText}}</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">{{displayName}}</text>
+        <text class="subtitle">{{timeText}}  ·  {{statusText}}</text>
+      </view>
+      <view class="actions">
+        <view class="chip" bindtap="toggleFullscreen"><text class="chip-text">全屏</text></view>
+        <view class="chip chip-warn" bindtap="onBack"><text class="chip-text">返回</text></view>
+      </view>
+    </view>
+
+    <view class="stage">
+      <video wx:if="{{videoSrc}}"
+             id="player"
+             class="player"
+             src="{{videoSrc}}"
+             http-headers="{{headerText}}"
+             subtitle="{{subtitle}}"
+             initial-time="{{initialTime}}"
+             controls="{{true}}"
+             autoplay="{{true}}"
+             object-fit="contain"
+             bindplay="onPlay"
+             bindpause="onPause"
+             bindended="onEnded"
+             binderror="onError"
+             bindwaiting="onWaiting"
+             bindloadedmetadata="onLoaded"
+             bindtimeupdate="onTime"
+             bindfullscreenchange="onFullscreen"/>
+
+      <view wx:if="{{!videoSrc}}" class="stage-empty">
+        <view class="stage-ring"></view>
+        <text class="stage-title">{{errMsg ? '无法播放' : '正在准备播放'}}</text>
+        <text class="stage-text">{{errMsg || statusText || '正在获取播放地址…'}}</text>
+        <view class="actions">
+          <view wx:if="{{errMsg}}" class="chip chip-on" bindtap="onRetry"><text class="chip-on-text">重新获取</text></view>
+          <view class="chip" bindtap="onBack"><text class="chip-text">返回</text></view>
+        </view>
+      </view>
+    </view>
+
+    <view class="bar"><view class="bar-fill" style="width: {{percent}}%;"></view></view>
+
+    <view class="ctrls">
+      <view class="chip" data-delta="-10" bindtap="seekBy"><text class="chip-text">-10 秒</text></view>
+      <view class="chip chip-on" bindtap="togglePlay"><text class="chip-on-text">{{playing ? '暂停' : '播放'}}</text></view>
+      <view class="chip" data-delta="10" bindtap="seekBy"><text class="chip-text">+10 秒</text></view>
+      <view class="chip" bindtap="cycleSpeed"><text class="chip-text">{{speedText}}</text></view>
+      <view class="chip" bindtap="volumeDown"><text class="chip-text">音量 -</text></view>
+      <view class="chip" bindtap="volumeUp"><text class="chip-text">音量 +</text></view>
+      <view class="chip" bindtap="toggleAudio"><text class="chip-text">音轨</text></view>
+      <view class="chip" bindtap="onRetry"><text class="chip-text">重载</text></view>
+    </view>
+
+    <view class="audiobar" wx:if="{{audioOpen && audioTracks.length > 0}}">
+      <text class="audiobar-label">选择音轨</text>
+      <view wx:for="{{audioTracks}}" wx:key="id"
+            class="chip {{item.selected ? 'chip-on' : ''}}"
+            data-id="{{item.id}}" bindtap="pickAudio">
+        <text class="chip-text {{item.selected ? 'chip-on-text' : ''}}">{{item.label}}</text>
+      </view>
+    </view>
+
+    <view class="hintbar">
+      <text class="hint">A 播放 / 暂停</text>
+      <text class="hint">方向键 拖动进度（全屏时）</text>
+      <text class="hint">{{subtitle ? '已加载外挂字幕' : '同目录同名 .srt/.ass 会自动加载'}}</text>
+      <text class="hint">进度每 5 秒自动保存</text>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,7 @@
+.panel {
+  flex-direction: column;
+}
+
+.form-row {
+  margin-bottom: 12px;
+}

@@ -1,0 +1,66 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">网盘 · 局域网 · 本地</text>
+    <view class="nav-item" bindtap="goRecent"><text class="nav-text">最近播放</text></view>
+    <view class="nav-item" bindtap="goFiles"><text class="nav-text">文件浏览</text></view>
+    <view class="nav-item nav-on"><text class="nav-text nav-on-text">传输任务</text></view>
+    <view class="nav-item" bindtap="goSettings"><text class="nav-text">设置</text></view>
+    <view class="side-foot">
+      <text class="side-hint">下载目录</text>
+      <text class="side-hint">{{dir}}</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">传输任务</text>
+        <text class="subtitle">{{subtitle}}</text>
+      </view>
+      <view class="actions">
+        <view class="chip chip-on" bindtap="resumeAll"><text class="chip-on-text">全部继续</text></view>
+        <view class="chip" bindtap="clearDone"><text class="chip-text">清理已完成</text></view>
+        <view class="chip" bindtap="goFiles"><text class="chip-text">去下载</text></view>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" scroll-y="{{true}}">
+      <view wx:for="{{items}}" wx:key="id" class="row" autofocus="{{index === 0}}">
+        <view class="badge {{item.status === 'done' ? 'badge-image' : 'badge-video'}}">
+          <text class="badge-text-label">{{item.percent}}%</text>
+        </view>
+        <view class="row-main">
+          <text class="row-name">{{item.name}}</text>
+          <text class="row-meta">{{item.statusText}}  ·  {{item.sizeText}}</text>
+          <view class="bar"><view class="bar-fill" style="width: {{item.percent}}%;"></view></view>
+          <text class="row-meta">{{item.dest}}</text>
+        </view>
+        <view wx:if="{{item.running}}" class="row-action" data-id="{{item.id}}" bindtap="onPause">
+          <text class="row-action-text">暂停</text>
+        </view>
+        <view wx:if="{{item.status === 'paused' || item.status === 'error'}}" class="row-action"
+              data-id="{{item.id}}" bindtap="onResume">
+          <text class="row-action-text">继续</text>
+        </view>
+        <view class="row-action" data-id="{{item.id}}" bindtap="onRemove">
+          <text class="row-action-text">删除</text>
+        </view>
+      </view>
+
+      <view class="empty" wx:if="{{items.length === 0}}">
+        <text class="empty-title">没有传输任务</text>
+        <text class="empty-text">在文件页按 ⋯ 选择「下载到 SD 卡」</text>
+        <view class="actions">
+          <view class="chip chip-on" bindtap="goFiles"><text class="chip-on-text">去文件页</text></view>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="hintbar">
+      <text class="hint">A 进入操作</text>
+      <text class="hint">支持暂停与断点续传</text>
+      <text class="hint">下载中的任务离开本页会自动暂停</text>
+    </view>
+  </view>
+</view>
