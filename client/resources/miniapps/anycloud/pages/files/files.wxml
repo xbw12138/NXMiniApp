@@ -1,9 +1,9 @@
 <view class="page">
   <view class="tabbar">
     <view class="tab-item" data-tab="recent" bindfocus="onTabFocus" bindtap="goRecent"><text class="tab-text">最近</text></view>
-    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="files" bindfocus="onTabFocus"><text class="tab-text tab-on-text">文件</text></view>
+    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="files" bindfocus="onTabFocus"><text class="tab-text tab-on-text">全部文件</text></view>
     <view class="tab-item" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites"><text class="tab-text">收藏</text></view>
-    <view class="tab-item" data-tab="transfers" bindfocus="onTabFocus" bindtap="goTransfers"><text class="tab-text">下载</text></view>
+    <view class="tab-item" data-tab="transfers" bindfocus="onTabFocus" bindtap="goTransfers"><text class="tab-text">传输</text></view>
     <view class="tab-item" data-tab="settings" bindfocus="onTabFocus" bindtap="goSettings"><text class="tab-text">我的</text></view>
     <view class="tab-fill"></view>
     <view class="provider"><text class="provider-text">{{sourceName}}</text></view>
@@ -16,11 +16,11 @@
         <text class="subtitle">{{errMsg ? errMsg : subtitle}}</text>
       </view>
       <view class="actions">
-        <view class="chip" bindtap="goUp"><text class="chip-text">上一级</text></view>
-        <view class="chip" bindtap="goSearch"><text class="chip-text">搜索</text></view>
-        <view class="chip" bindtap="toggleCreate"><text class="chip-text">{{panel ? '收起' : '新建'}}</text></view>
-        <view class="chip" bindtap="onRefresh"><text class="chip-text">刷新</text></view>
-        <view class="chip" bindtap="toggleView"><text class="chip-text">{{viewMode === 'grid' ? '列表' : '网格'}}</text></view>
+        <view class="chip chip-plain" bindtap="goUp"><text class="chip-text">上一级</text></view>
+        <view class="chip chip-plain" bindtap="goSearch"><text class="chip-text">搜索</text></view>
+        <view class="chip chip-plain" bindtap="toggleCreate"><text class="chip-text">{{panel ? '收起' : '新建'}}</text></view>
+        <view class="chip chip-plain" bindtap="onRefresh"><text class="chip-text">刷新</text></view>
+        <view class="chip chip-plain" bindtap="toggleView"><text class="chip-text">{{viewMode === 'grid' ? '列表' : '网格'}}</text></view>
       </view>
     </view>
 

@@ -1,48 +1,46 @@
-/* AnyCloud 全局样式：对齐原版 AnyCloud（Switch 原生）的暗色扁平风格。
+/* AnyCloud 全局样式：对齐原版 AnyCloud（Switch 原生）
  *
- * 色板取自 core/source/app.cpp 的 cloud 主题：
- *   bg #141519 / surface #1E2025 / surface_alt #282B31 / border 白 10%
- *   正文 #ECEEF2 / 次要 #8C95A2 / 强调 #3CDCAA
- *
- * 尺寸换算（关键）：原版跑在 borealis 的 1920x1080 布局单位上，
- * 切换到掌机模式时整体乘 0.667。小程序容器的逻辑画布就是 1280x720，
- * 所以这里所有数值 = 原版数值 ÷ 1.5，否则整套界面会被放大 50%。
+ * 原版是「白底 + 薄荷绿强调」的亮色扁平风格（截图为证）：
+ *   页面白 #FFFFFF、卡片白底细边 #E8EAED、正文近黑 #202325、
+ *   次要文字 #8C95A2、强调色 #3CDCAA（选中胶囊实心 + 白字）。
+ * 版面按原版尺寸：顶部胶囊标签栏高 72、左右留白 35、
+ * 卡片圆角 12、列表行高约 72。
  */
 
 .page {
   width: 1280px;
   height: 720px;
   flex-direction: column;
-  background-color: #141519;
+  background-color: #ffffff;
 }
 
-/* ---------- 顶部标签栏（原版 AutoTabFrame 的胶囊 tab） ---------- */
+/* ---------- 顶部标签栏 ---------- */
 
 .tabbar {
   flex-direction: row;
   align-items: center;
   width: 100%;
-  height: 48px;
-  padding-left: 37px;
-  padding-right: 37px;
-  background-color: #141519;
-  border: 1px solid #2b2e34;
+  height: 72px;
+  padding-left: 35px;
+  padding-right: 35px;
+  background-color: #ffffff;
+  border-bottom: 1px solid #e8eaed;
 }
 
 .tab-item {
-  height: 27px;
-  border-radius: 14px;
-  padding-left: 15px;
-  padding-right: 15px;
-  margin-right: 4px;
+  height: 40px;
+  border-radius: 20px;
+  padding-left: 20px;
+  padding-right: 20px;
+  margin-right: 8px;
   flex-direction: row;
   align-items: center;
   justify-content: center;
 }
 
 .tab-text {
-  font-size: 11px;
-  color: #8c95a2;
+  font-size: 18px;
+  color: #202325;
 }
 
 .tab-on {
@@ -59,66 +57,66 @@
 }
 
 .provider {
-  height: 23px;
-  border-radius: 12px;
-  padding-left: 11px;
-  padding-right: 11px;
-  background-color: #282b31;
+  height: 34px;
+  border-radius: 17px;
+  padding-left: 16px;
+  padding-right: 16px;
+  background-color: #f2f4f6;
   align-items: center;
   justify-content: center;
 }
 
 .provider-text {
-  font-size: 9px;
+  font-size: 14px;
   color: #8c95a2;
 }
 
-/* ---------- 子页面顶栏（播放器 / 阅读器 / 登录等） ---------- */
+/* ---------- 子页面顶栏 ---------- */
 
 .sidebar {
   flex-direction: row;
   align-items: center;
   width: 100%;
-  height: 43px;
-  padding-left: 27px;
-  padding-right: 27px;
-  background-color: #141519;
-  border: 1px solid #2b2e34;
+  height: 64px;
+  padding-left: 35px;
+  padding-right: 35px;
+  background-color: #ffffff;
+  border-bottom: 1px solid #e8eaed;
 }
 
 .brand {
-  font-size: 11px;
-  color: #eceef2;
+  font-size: 18px;
+  color: #202325;
   font-weight: bold;
 }
 
 .brand-sub {
-  font-size: 9px;
+  font-size: 13px;
   color: #8c95a2;
-  margin-left: 7px;
+  margin-left: 10px;
 }
 
 .nav-item {
-  height: 21px;
-  border-radius: 11px;
-  padding-left: 11px;
-  padding-right: 11px;
-  margin-left: 4px;
+  height: 34px;
+  border-radius: 17px;
+  padding-left: 16px;
+  padding-right: 16px;
+  margin-left: 6px;
   flex-direction: row;
   align-items: center;
 }
 
 .nav-on {
-  background-color: #282b31;
+  background-color: #f2f4f6;
 }
 
 .nav-text {
-  font-size: 9px;
-  color: #8c95a2;
+  font-size: 14px;
+  color: #4a4f55;
 }
 
 .nav-on-text {
-  color: #3cdcaa;
+  color: #22b98c;
   font-weight: bold;
 }
 
@@ -130,9 +128,9 @@
 }
 
 .side-hint {
-  font-size: 8px;
-  color: #6e7681;
-  margin-left: 11px;
+  font-size: 13px;
+  color: #8c95a2;
+  margin-left: 16px;
 }
 
 /* ---------- 内容区 ---------- */
@@ -140,13 +138,13 @@
 .main {
   flex: 1;
   flex-direction: column;
-  padding: 11px 27px 7px 27px;
+  padding: 16px 35px 10px 35px;
 }
 
 .topbar {
   flex-direction: row;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 .top-left {
@@ -156,20 +154,20 @@
 
 /* 面包屑 / 位置行 */
 .title {
-  font-size: 11px;
+  font-size: 16px;
   color: #8c95a2;
 }
 
 /* 副标题：条目数、状态等 */
 .subtitle {
-  font-size: 9px;
+  font-size: 13px;
   color: #8c95a2;
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .title-big {
-  font-size: 15px;
-  color: #eceef2;
+  font-size: 22px;
+  color: #202325;
 }
 
 .actions {
@@ -177,130 +175,141 @@
   align-items: center;
 }
 
-/* ---------- 胶囊按钮 ---------- */
+/* ---------- 胶囊按钮（工具行 / 次级筛选） ---------- */
 
 .chip {
-  height: 21px;
-  border-radius: 11px;
-  padding-left: 12px;
-  padding-right: 12px;
-  margin-left: 5px;
-  background-color: #282b31;
+  height: 34px;
+  border-radius: 17px;
+  padding-left: 16px;
+  padding-right: 16px;
+  margin-left: 8px;
+  background-color: #f2f4f6;
   align-items: center;
   justify-content: center;
 }
 
 .chip-text {
-  font-size: 9px;
-  color: #8c95a2;
+  font-size: 15px;
+  color: #4a4f55;
 }
 
 .chip-on {
-  background-color: #282b31;
+  background-color: #f2f4f6;
 }
 
 .chip-on-text {
-  font-size: 9px;
-  color: #3cdcaa;
+  font-size: 15px;
+  color: #22b98c;
   font-weight: bold;
 }
 
 .chip-warn {
-  background-color: #282b31;
+  background-color: #f2f4f6;
 }
 
-/* 危险操作的文字用暖红，底色保持一致，避免整页花掉 */
+/* 顶栏工具按钮：原版是纯图标无底色，这里用无底色胶囊近似 */
+.chip-plain {
+  background-color: #ffffff;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
 .chip-warn-text {
-  font-size: 9px;
-  color: #f4756b;
+  font-size: 15px;
+  color: #e05a50;
 }
 
 /* ---------- 列表 ---------- */
 
 .scroll {
   flex: 1;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 
 .row {
   flex-direction: row;
   align-items: center;
-  padding: 7px 16px 7px 13px;
-  border-radius: 11px;
-  background-color: #1e2025;
-  margin-bottom: 5px;
+  padding: 10px 16px 10px 14px;
+  border-radius: 12px;
+  background-color: #ffffff;
+  border: 1px solid #e8eaed;
+  margin-bottom: 8px;
 }
 
 .row-main {
   flex: 1;
   flex-direction: column;
-  margin-left: 12px;
-  margin-right: 8px;
+  margin-left: 14px;
+  margin-right: 10px;
 }
 
 .row-name {
-  font-size: 14px;
-  color: #eceef2;
+  font-size: 20px;
+  color: #202325;
 }
 
 .row-meta {
-  font-size: 9px;
+  font-size: 13px;
   color: #8c95a2;
   margin-top: 3px;
 }
 
-/* 类型图标盘：37x37 圆角方块，和原版 list 行的 thumb 一致 */
+/* 类型图标盘：48x48 圆角方块，和原版 list 行的缩略图尺寸一致 */
 .badge {
-  width: 37px;
-  height: 37px;
-  border-radius: 8px;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
   align-items: center;
   justify-content: center;
-  background-color: #282b31;
+  background-color: #f2f4f6;
 }
 
 .badge-dir {
-  background-color: #2a3a36;
+  background-color: #dff3ea;
 }
 
 .badge-video {
-  background-color: #253234;
+  background-color: #e3f5ef;
 }
 
 .badge-audio {
-  background-color: #2a2c3a;
+  background-color: #eef0fb;
 }
 
 .badge-image {
-  background-color: #293426;
+  background-color: #eaf4e4;
 }
 
 .badge-pdf {
-  background-color: #3a2a2a;
+  background-color: #fdeceb;
 }
 
 .badge-text {
-  background-color: #2b2c33;
+  background-color: #f2f4f6;
 }
 
 .badge-text-label {
-  font-size: 10px;
-  color: #b9c2cc;
+  font-size: 14px;
+  color: #22b98c;
+}
+
+.badge-text .badge-text-label {
+  color: #8c95a2;
 }
 
 .row-action {
-  min-width: 23px;
-  height: 23px;
-  border-radius: 12px;
-  padding-left: 5px;
-  padding-right: 5px;
-  background-color: #282b31;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  padding-left: 8px;
+  padding-right: 8px;
+  background-color: #f2f4f6;
   align-items: center;
   justify-content: center;
 }
 
 .row-action-text {
-  font-size: 11px;
+  font-size: 15px;
   color: #8c95a2;
 }
 
@@ -308,35 +317,33 @@
   color: #8c95a2;
 }
 
-/* 失效条目（数据源已删除 / 文件已不存在） */
 .missing {
-  color: #6e7681;
+  color: #b7bdc4;
 }
 
-/* 列表右侧的续播时间 */
 .resume {
-  font-size: 9px;
-  color: #3cdcaa;
-  margin-left: 8px;
+  font-size: 13px;
+  color: #22b98c;
+  margin-left: 12px;
 }
 
 /* ---------- 空状态 ---------- */
 
 .empty {
-  height: 187px;
+  height: 280px;
   align-items: center;
   justify-content: center;
 }
 
 .empty-title {
-  font-size: 13px;
-  color: #eceef2;
+  font-size: 20px;
+  color: #202325;
 }
 
 .empty-text {
-  font-size: 9px;
+  font-size: 14px;
   color: #8c95a2;
-  margin-top: 5px;
+  margin-top: 8px;
 }
 
 /* ---------- 底部按键提示 ---------- */
@@ -344,69 +351,70 @@
 .hintbar {
   flex-direction: row;
   align-items: center;
-  height: 23px;
-  margin-top: 1px;
+  height: 36px;
+  margin-top: 4px;
 }
 
 .hint {
   flex-direction: row;
   align-items: center;
-  margin-right: 16px;
+  margin-right: 24px;
 }
 
 .hint-text {
-  font-size: 9px;
-  color: #6e7681;
+  font-size: 14px;
+  color: #8c95a2;
 }
 
-/* 原版底栏的按键圆牌：A / B / ⋯ 等 */
+/* 原版底栏的按键圆牌：深底白字 */
 .key {
-  width: 15px;
-  height: 15px;
-  border-radius: 8px;
-  background-color: #282b31;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background-color: #3a3f45;
   align-items: center;
   justify-content: center;
-  margin-right: 5px;
+  margin-right: 8px;
 }
 
 .key-text {
-  font-size: 7px;
-  color: #b9c2cc;
+  font-size: 12px;
+  color: #ffffff;
   font-weight: bold;
 }
 
 /* ---------- 面板 / 表单 ---------- */
 
 .panel {
-  background-color: #1e2025;
-  border-radius: 12px;
-  padding: 9px 12px 9px 12px;
-  margin-bottom: 7px;
+  background-color: #fafbfc;
+  border: 1px solid #e8eaed;
+  border-radius: 14px;
+  padding: 12px 14px 12px 14px;
+  margin-bottom: 10px;
 }
 
 .panel-title {
-  font-size: 9px;
+  font-size: 14px;
   color: #8c95a2;
-  margin-bottom: 5px;
+  margin-bottom: 8px;
 }
 
 .section-label {
-  font-size: 9px;
+  font-size: 13px;
   color: #8c95a2;
-  margin-top: 3px;
-  margin-bottom: 5px;
+  margin-top: 4px;
+  margin-bottom: 8px;
 }
 
 .bar {
-  height: 3px;
+  height: 4px;
   border-radius: 2px;
-  background-color: #282b31;
-  margin-top: 5px;
+  background-color: #eceef1;
+  margin-top: 8px;
 }
 
 .bar-fill {
-  height: 3px;
+  height: 4px;
   border-radius: 2px;
   background-color: #3cdcaa;
 }
@@ -414,32 +422,32 @@
 .form-row {
   flex-direction: row;
   align-items: center;
-  margin-bottom: 7px;
+  margin-bottom: 10px;
 }
 
 .form-label {
-  width: 100px;
-  font-size: 10px;
+  width: 150px;
+  font-size: 15px;
   color: #8c95a2;
 }
 
 .input {
   flex: 1;
-  height: 29px;
-  background-color: #282b31;
-  border-radius: 8px;
-  padding-left: 9px;
-  padding-right: 9px;
-  font-size: 11px;
-  color: #eceef2;
+  height: 44px;
+  background-color: #f2f4f6;
+  border-radius: 10px;
+  padding-left: 14px;
+  padding-right: 14px;
+  font-size: 17px;
+  color: #202325;
 }
 
 .hint-inline {
-  font-size: 9px;
-  color: #6e7681;
-  margin-top: 4px;
+  font-size: 13px;
+  color: #8c95a2;
+  margin-top: 6px;
 }
 
 .section {
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }

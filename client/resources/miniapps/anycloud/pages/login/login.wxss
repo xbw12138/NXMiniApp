@@ -4,7 +4,7 @@
   flex-direction: row;
   padding: 16px;
   border-radius: 18px;
-  background-color: #1e2025;
+  background-color: #ffffff;
 }
 
 .qr-area {
@@ -33,11 +33,11 @@
 }
 
 .qr-black {
-  background-color: #0b0e12;
+  background-color: #f2f4f6;
 }
 
 .qr-placeholder {
-  background-color: #1e2025;
+  background-color: #ffffff;
 }
 
 .qr-tip {
