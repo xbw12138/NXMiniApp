@@ -155,6 +155,21 @@ public:
         return false;
     }
 
+    /// wx.nx.storage 的根目录：Switch 上是 SD 卡根，桌面版是用户主目录。
+    /// 空串表示不开放外部存储访问。
+    virtual std::string externalRoot() { return {}; }
+
+    /// 当前视频的音轨列表：[{ id, lang, title, selected }]。
+    virtual JsonValue videoTracks(const std::string& /*id*/) { return JsonValue::array(); }
+
+    /// wx.canvasToTempFilePath：把屏幕上的 canvas 节点当前内容导出为 PNG。
+    /// done 的第二个参数成功时是临时文件路径，失败时是错误说明。
+    virtual void exportCanvas(const std::string& /*canvasId*/, int /*destWidth*/,
+                              int /*destHeight*/,
+                              std::function<void(bool, const std::string&)> done) {
+        if (done) done(false, "canvas export is not supported");
+    }
+
     /// 音频实例当前状态；宿主不支持时返回空对象。
     virtual JsonValue audioState(const std::string& id) { return JsonValue::object(); }
 
@@ -257,6 +272,8 @@ public:
     bool dispatchLifecycle(const std::string& name, const JsonValue* arg = nullptr);
     /// 触发 App 级前后台事件：app.onShow/onHide 与 wx.onAppShow/onAppHide。
     void dispatchAppEvent(bool show);
+    /// 窗口尺寸变化：派发 wx.onWindowResize。
+    void dispatchWindowResize(double width, double height);
     bool hasHandler(const std::string& name) const;
     /// 记录 JSON 结构错误（供文件系统等复用）。
     static JsonValue parseJsonSafe(const std::string& text);
@@ -444,6 +461,9 @@ private:
     };
     std::map<int, std::shared_ptr<WsClient>> sockets;
     std::map<int, SocketHandlers> socketHandlers;
+    // wx.onSocketOpen 之类的全局回调：作用于「最近一次 connectSocket」。
+    SocketHandlers globalSocketHandlers;
+    int defaultSocketId = 0;
     int nextSocketId = 1;
 
     // 音频实例（wx.createInnerAudioContext）。播放由宿主负责，这里只保存参数
@@ -522,6 +542,7 @@ private:
     };
     std::map<int, PendingImagePick> imagePicks;
     int nextImagePickId = 1;
+    int nextOffscreenId = 1;
 
     struct WorkerState {
         JSRuntime* runtime = nullptr;
@@ -539,6 +560,7 @@ private:
     std::vector<JSValue> rejectionCallbacks;
     std::vector<JSValue> appShowCallbacks;
     std::vector<JSValue> appHideCallbacks;
+    std::vector<JSValue> windowResizeCallbacks;
     std::vector<JSValue> accelCallbacks;
     std::vector<JSValue> gyroCallbacks;
     std::vector<JSValue> captureCallbacks;

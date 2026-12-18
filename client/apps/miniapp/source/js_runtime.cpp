@@ -6,6 +6,7 @@
 
 #include <quickjs.h>
 #include <mongoose.h>
+#include <zlib.h>
 
 #include <borealis/core/application.hpp>
 #include <borealis/core/logger.hpp>
@@ -19,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <sys/statvfs.h>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -749,6 +751,63 @@ bool readFileBytes(const std::string& path, std::string& out) {
     return true;
 }
 
+// 分片读取：position < 0 表示从文件头开始，length < 0 表示读到末尾。
+// 分片上传、分段下载、大文件增量哈希都依赖它，不能一次性把整文件读进内存。
+bool readFileRange(const std::string& path, long long position, long long length,
+                   std::string& out) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return false;
+    if (position > 0) file.seekg(position, std::ios::beg);
+    if (!file) return false;
+    if (length >= 0) {
+        out.resize(static_cast<size_t>(length));
+        if (length > 0) file.read(&out[0], length);
+        out.resize(static_cast<size_t>(file.gcount()));
+    } else {
+        out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+    return true;
+}
+
+// 分片写入：position >= 0 时写到指定偏移（不截断其余内容），
+// position < 0 时 append=false 覆盖整个文件、append=true 追加到末尾。
+bool writeFileRange(const std::string& path, const char* data, size_t size,
+                    long long position, bool append) {
+    if (append) {
+        std::ofstream file(path, std::ios::binary | std::ios::app);
+        if (!file) return false;
+        if (size) file.write(data, static_cast<std::streamsize>(size));
+        return static_cast<bool>(file);
+    }
+    if (position >= 0) {
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec)) {
+            std::ofstream create(path, std::ios::binary | std::ios::trunc);
+            if (!create) return false;
+        }
+        std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+        if (!file) return false;
+        file.seekp(position, std::ios::beg);
+        if (!file) return false;
+        if (size) file.write(data, static_cast<std::streamsize>(size));
+        return static_cast<bool>(file);
+    }
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) return false;
+    if (size) file.write(data, static_cast<std::streamsize>(size));
+    return static_cast<bool>(file);
+}
+
+bool truncateFile(const std::string& path, long long length) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        std::ofstream create(path, std::ios::binary | std::ios::trunc);
+        if (!create) return false;
+    }
+    std::filesystem::resize_file(path, static_cast<std::uintmax_t>(std::max(0LL, length)), ec);
+    return !ec;
+}
+
 bool writeFileBytes(const std::string& path, const char* data, size_t size, bool append) {
     std::ofstream file(path, std::ios::binary | (append ? std::ios::app : std::ios::trunc));
     if (!file) return false;
@@ -770,6 +829,222 @@ double fileMtimeMs(const std::string& path) {
 std::string dirNameOf(const std::string& path) {
     const size_t slash = path.find_last_of('/');
     return slash == std::string::npos ? std::string() : path.substr(0, slash);
+}
+
+// ---- 解压：zip（store/deflate）与 tar（可选 gzip） ----
+// 微信的 fs.unzip 只处理 zip，这里额外认 tar/tar.gz，方便网盘下载的归档直接展开。
+
+bool inflateStream(const uint8_t* src, size_t srcSize, int windowBits, std::string& out,
+                   std::string& error) {
+    z_stream stream{};
+    if (inflateInit2(&stream, windowBits) != Z_OK) {
+        error = "inflate init failed";
+        return false;
+    }
+    stream.next_in = const_cast<Bytef*>(src);
+    stream.avail_in = static_cast<uInt>(srcSize);
+    out.clear();
+    std::vector<char> buffer(64 * 1024);
+    int ret = Z_OK;
+    while (true) {
+        stream.next_out = reinterpret_cast<Bytef*>(buffer.data());
+        stream.avail_out = static_cast<uInt>(buffer.size());
+        ret = inflate(&stream, Z_NO_FLUSH);
+        if (ret != Z_OK && ret != Z_STREAM_END) {
+            inflateEnd(&stream);
+            error = "inflate failed";
+            return false;
+        }
+        out.append(buffer.data(), buffer.size() - stream.avail_out);
+        if (ret == Z_STREAM_END) break;
+        if (stream.avail_in == 0 && stream.avail_out == buffer.size()) break;
+    }
+    inflateEnd(&stream);
+    return true;
+}
+
+uint16_t readU16(const uint8_t* p) {
+    return static_cast<uint16_t>(p[0] | (p[1] << 8));
+}
+
+uint32_t readU32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
+}
+
+bool safeArchiveTarget(const std::string& destDir, const std::string& name, std::string& out) {
+    if (name.empty()) return false;
+    if (name[0] == '/' || name.find("..") != std::string::npos) return false;
+    const std::string root = fsNormalize(destDir);
+    out = fsNormalize(root + "/" + name);
+    return out == root || fsWithin(root, out);
+}
+
+bool writeExtractedFile(const std::string& path, const void* data, size_t size) {
+    const auto parent = std::filesystem::path(path).parent_path();
+    std::error_code ec;
+    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) return false;
+    if (size) file.write(static_cast<const char*>(data), size);
+    return static_cast<bool>(file);
+}
+
+bool extractTarBuffer(const std::string& buffer, const std::string& destDir, std::string& error) {
+    size_t offset = 0;
+    size_t extracted = 0;
+    while (offset + 512 <= buffer.size()) {
+        const char* header = buffer.data() + offset;
+        bool empty = true;
+        for (int i = 0; i < 512; ++i) {
+            if (header[i] != 0) {
+                empty = false;
+                break;
+            }
+        }
+        if (empty) break;
+        std::string name(header, strnlen(header, 100));
+        const std::string prefix(header + 345, strnlen(header + 345, 155));
+        if (!prefix.empty()) name = prefix + "/" + name;
+        char sizeText[13] = {0};
+        std::memcpy(sizeText, header + 124, 12);
+        const long long size = std::strtoll(sizeText, nullptr, 8);
+        const char type = header[156];
+        offset += 512;
+        if (offset > buffer.size()) break;
+
+        std::string target;
+        if (!safeArchiveTarget(destDir, name, target)) {
+            error = "unsafe entry " + name;
+            return false;
+        }
+        if (type == '5' || (!name.empty() && name.back() == '/')) {
+            std::error_code ec;
+            std::filesystem::create_directories(target, ec);
+        } else if (type == '0' || type == 0) {
+            const size_t available =
+                offset >= buffer.size() ? 0 : std::min<size_t>(static_cast<size_t>(size),
+                                                               buffer.size() - offset);
+            if (!writeExtractedFile(target, buffer.data() + offset, available)) {
+                error = "cannot write " + name;
+                return false;
+            }
+            ++extracted;
+        }
+        offset += static_cast<size_t>(((size + 511) / 512) * 512);
+    }
+    if (extracted == 0 && !error.empty()) return false;
+    return true;
+}
+
+bool extractZipBuffer(const std::string& buffer, const std::string& destDir,
+                      std::string& error) {
+    if (buffer.size() < 22) {
+        error = "not a zip archive";
+        return false;
+    }
+    const auto* bytes = reinterpret_cast<const uint8_t*>(buffer.data());
+    // 从尾部向前找 End of Central Directory（注释最长 64KB）。
+    size_t eocd = std::string::npos;
+    const size_t searchStart = buffer.size() > 65557 ? buffer.size() - 65557 : 0;
+    for (size_t i = buffer.size() - 22 + 1; i-- > searchStart;) {
+        if (readU32(bytes + i) == 0x06054b50) {
+            eocd = i;
+            break;
+        }
+    }
+    if (eocd == std::string::npos) {
+        error = "zip end of central directory not found";
+        return false;
+    }
+    const uint16_t entryCount = readU16(bytes + eocd + 10);
+    const uint32_t centralOffset = readU32(bytes + eocd + 16);
+    if (centralOffset >= buffer.size()) {
+        error = "zip central directory out of range";
+        return false;
+    }
+    size_t cursor = centralOffset;
+    size_t extracted = 0;
+    for (uint16_t i = 0; i < entryCount; ++i) {
+        if (cursor + 46 > buffer.size()) break;
+        if (readU32(bytes + cursor) != 0x02014b50) break;
+        const uint16_t method = readU16(bytes + cursor + 10);
+        const uint32_t compressedSize = readU32(bytes + cursor + 20);
+        const uint32_t uncompressedSize = readU32(bytes + cursor + 24);
+        const uint16_t nameLength = readU16(bytes + cursor + 28);
+        const uint16_t extraLength = readU16(bytes + cursor + 30);
+        const uint16_t commentLength = readU16(bytes + cursor + 32);
+        const uint32_t localOffset = readU32(bytes + cursor + 42);
+        if (cursor + 46 + nameLength > buffer.size()) break;
+        const std::string name(buffer.data() + cursor + 46, nameLength);
+        cursor += 46 + nameLength + extraLength + commentLength;
+
+        std::string target;
+        if (!safeArchiveTarget(destDir, name, target)) {
+            error = "unsafe entry " + name;
+            return false;
+        }
+        if (!name.empty() && name.back() == '/') {
+            std::error_code ec;
+            std::filesystem::create_directories(target, ec);
+            continue;
+        }
+        if (localOffset + 30 > buffer.size()) continue;
+        if (readU32(bytes + localOffset) != 0x04034b50) continue;
+        const uint16_t localNameLength = readU16(bytes + localOffset + 26);
+        const uint16_t localExtraLength = readU16(bytes + localOffset + 28);
+        const size_t dataStart = localOffset + 30 + localNameLength + localExtraLength;
+        if (dataStart > buffer.size()) continue;
+        const size_t available =
+            std::min<size_t>(compressedSize, buffer.size() - dataStart);
+
+        if (method == 0) {
+            if (!writeExtractedFile(target, buffer.data() + dataStart, available)) {
+                error = "cannot write " + name;
+                return false;
+            }
+        } else if (method == 8) {
+            std::string inflated;
+            if (!inflateStream(bytes + dataStart, available, -MAX_WBITS, inflated, error)) {
+                error = name + ": " + error;
+                return false;
+            }
+            if (!writeExtractedFile(target, inflated.data(), inflated.size())) {
+                error = "cannot write " + name;
+                return false;
+            }
+        } else {
+            error = "unsupported compression method " + std::to_string(method);
+            return false;
+        }
+        (void)uncompressedSize;
+        ++extracted;
+    }
+    if (extracted == 0 && entryCount > 0 && !error.empty()) return false;
+    return true;
+}
+
+bool extractArchiveTo(const std::string& archivePath, const std::string& destDir,
+                      std::string& error) {
+    std::string archive;
+    if (!readFileBytes(archivePath, archive)) {
+        error = "cannot read archive";
+        return false;
+    }
+    if (archive.size() < 4) {
+        error = "archive too small";
+        return false;
+    }
+    const auto* bytes = reinterpret_cast<const uint8_t*>(archive.data());
+    if (bytes[0] == 'P' && bytes[1] == 'K' && bytes[2] == 3 && bytes[3] == 4) {
+        return extractZipBuffer(archive, destDir, error);
+    }
+    if (bytes[0] == 0x1f && bytes[1] == 0x8b) {
+        std::string inflated;
+        if (!inflateStream(bytes, archive.size(), 15 + 16, inflated, error)) return false;
+        return extractTarBuffer(inflated, destDir, error);
+    }
+    return extractTarBuffer(archive, destDir, error);
 }
 
 }  // namespace
@@ -1406,6 +1681,15 @@ struct RuntimeBridge {
         return JS_UNDEFINED;
     }
 
+    static JSValue wxVideoTracks(JSContext* ctx, JSValueConst, int, JSValueConst*,
+                                 int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_NewArray(ctx);
+        std::string id;
+        if (data && JS_IsString(data[0])) id = toStd(ctx, data[0]);
+        return runtime->valueFromJson(runtime->host->videoTracks(id));
+    }
+
     static JSValue wxCreateVideoContext(JSContext* ctx, JSValueConst, int argc,
                                         JSValueConst* argv) {
         JSValue context = JS_NewObject(ctx);
@@ -1427,6 +1711,8 @@ struct RuntimeBridge {
             {"setPlaybackRate", "setPlaybackRate", 1},
             {"setVolume", "setVolume", 1},
             {"addSubtitle", "addSubtitle", 1},
+            // 微信没有音轨切换，播放器类应用需要，按同样方式接到原生。
+            {"switchAudioTrack", "setAudioTrack", 1},
         };
         for (const auto& entry : entries) {
             JSValue data[2] = {id, JS_NewString(ctx, entry.action)};
@@ -1434,6 +1720,10 @@ struct RuntimeBridge {
             JS_FreeValue(ctx, data[1]);
             JS_SetPropertyStr(ctx, context, entry.name, fn);
         }
+        JSValue tracksData[1] = {JS_DupValue(ctx, id)};
+        JS_SetPropertyStr(ctx, context, "getAudioTracks",
+                          JS_NewCFunctionData(ctx, wxVideoTracks, 0, 0, 1, tracksData));
+        JS_FreeValue(ctx, tracksData[0]);
         JS_FreeValue(ctx, id);
         return context;
     }
@@ -2400,6 +2690,166 @@ struct RuntimeBridge {
         return JS_UNDEFINED;
     }
 
+    // ---- wx.nx.storage：SD 卡 / 主目录直读，不经过小程序沙盒 ----
+    // AnyCloud 这类应用需要浏览整张 SD 卡上传、把下载写到用户指定目录，
+    // 沙盒内的 fs 做不到，所以单独开一个显式命名空间。
+
+    static bool storageResolve(JsRuntime* runtime, const std::string& raw,
+                               std::string& resolved) {
+        if (!runtime || !runtime->host || raw.empty()) return false;
+        const std::string root = runtime->host->externalRoot();
+        if (root.empty()) return false;
+        std::filesystem::path path(raw);
+        if (path.is_relative()) path = std::filesystem::path(root) / path;
+        resolved = fsNormalize(path.string());
+        // 规范化之后仍然要落在根目录内，避免 .. 逃逸到系统分区之外。
+        const std::string normRoot = fsNormalize(root);
+        return fsWithin(normRoot, resolved) || normRoot == "/";
+    }
+
+    static JSValue wxStorageCall(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                                 int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        const std::string op = toStd(ctx, data[0]);
+        if (op == "root") {
+            return JS_NewString(ctx, runtime->host->externalRoot().c_str());
+        }
+
+        std::string resolved;
+        const std::string raw = argc > 0 ? stringArg(ctx, argv[0]) : std::string();
+        if (!storageResolve(runtime, raw, resolved)) {
+            return JS_ThrowInternalError(ctx, "storage.%s:fail permission denied", op.c_str());
+        }
+        std::error_code ec;
+
+        if (op == "exists") {
+            return JS_NewBool(ctx, std::filesystem::exists(resolved, ec));
+        }
+        if (op == "list") {
+            if (!std::filesystem::is_directory(resolved, ec)) {
+                return JS_ThrowInternalError(ctx, "storage.list:fail not a directory");
+            }
+            JSValue array = JS_NewArray(ctx);
+            uint32_t index = 0;
+            for (const auto& entry : std::filesystem::directory_iterator(resolved, ec)) {
+                if (ec) break;
+                if (index >= 20000) break;
+                std::error_code entryError;
+                const bool isDir = entry.is_directory(entryError);
+                const auto size = isDir ? 0 : entry.file_size(entryError);
+                JSValue item = JS_NewObject(ctx);
+                JS_SetPropertyStr(ctx, item, "name",
+                                  JS_NewString(ctx, entry.path().filename().string().c_str()));
+                JS_SetPropertyStr(ctx, item, "path",
+                                  JS_NewString(ctx, entry.path().generic_string().c_str()));
+                JS_SetPropertyStr(ctx, item, "isDir", JS_NewBool(ctx, isDir));
+                JS_SetPropertyStr(ctx, item, "size",
+                                  JS_NewFloat64(ctx, static_cast<double>(size)));
+                JS_SetPropertyStr(ctx, item, "mtime",
+                                  JS_NewFloat64(ctx, fileMtimeMs(entry.path().string())));
+                JS_SetPropertyUint32(ctx, array, index++, item);
+            }
+            return array;
+        }
+        if (op == "stat") {
+            const auto status = std::filesystem::symlink_status(resolved, ec);
+            if (ec || status.type() == std::filesystem::file_type::not_found) {
+                return JS_ThrowInternalError(ctx, "storage.stat:fail no such file or directory");
+            }
+            const bool isDir = std::filesystem::is_directory(status);
+            const bool isFile = std::filesystem::is_regular_file(status);
+            const auto size = isFile ? std::filesystem::file_size(resolved, ec) : 0;
+            return makeStats(ctx, isFile, isDir, std::filesystem::is_symlink(status),
+                             static_cast<double>(size), fileMtimeMs(resolved));
+        }
+        if (op == "mkdir") {
+            const bool recursive = argc > 1 && boolArg(ctx, argv[1], true);
+            if (recursive) std::filesystem::create_directories(resolved, ec);
+            else std::filesystem::create_directory(resolved, ec);
+            if (ec) return JS_ThrowInternalError(ctx, "storage.mkdir:fail %s", ec.message().c_str());
+            return JS_NewBool(ctx, true);
+        }
+        if (op == "readFile") {
+            const long long position =
+                argc > 1 ? static_cast<long long>(numberArg(ctx, argv[1], 0.0)) : 0;
+            const long long length =
+                argc > 2 ? static_cast<long long>(numberArg(ctx, argv[2], -1.0)) : -1;
+            std::string bytes;
+            if (!readFileRange(resolved, position, length, bytes)) {
+                return JS_ThrowInternalError(ctx, "storage.readFile:fail no such file");
+            }
+            return JS_NewArrayBufferCopy(ctx,
+                                         reinterpret_cast<const uint8_t*>(bytes.data()),
+                                         bytes.size());
+        }
+        if (op == "writeFile") {
+            std::string bytes;
+            if (argc > 1) readDataArg(ctx, argv[1], bytes);
+            const long long position =
+                argc > 2 ? static_cast<long long>(numberArg(ctx, argv[2], -1.0)) : -1;
+            const bool append = argc > 3 && boolArg(ctx, argv[3], false);
+            if (!writeFileRange(resolved, bytes.data(), bytes.size(), position, append)) {
+                return JS_ThrowInternalError(ctx, "storage.writeFile:fail write failed");
+            }
+            return JS_NewBool(ctx, true);
+        }
+        if (op == "unlink") {
+            if (!std::filesystem::remove(resolved, ec)) {
+                return JS_ThrowInternalError(ctx, "storage.unlink:fail no such file");
+            }
+            return JS_NewBool(ctx, true);
+        }
+        if (op == "rename" || op == "copyFile") {
+            std::string other;
+            const std::string rawOther = argc > 1 ? stringArg(ctx, argv[1]) : std::string();
+            if (!storageResolve(runtime, rawOther, other)) {
+                return JS_ThrowInternalError(ctx, "storage.%s:fail permission denied", op.c_str());
+            }
+            const auto parent = std::filesystem::path(other).parent_path();
+            if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+            ec.clear();
+            if (op == "rename") {
+                std::filesystem::rename(resolved, other, ec);
+            } else {
+                std::filesystem::copy_file(resolved, other,
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+            }
+            if (ec) return JS_ThrowInternalError(ctx, "storage.%s:fail %s", op.c_str(),
+                                                 ec.message().c_str());
+            return JS_NewBool(ctx, true);
+        }
+        if (op == "unzip") {
+            std::string target;
+            const std::string rawTarget = argc > 1 ? stringArg(ctx, argv[1]) : std::string();
+            if (!storageResolve(runtime, rawTarget, target)) {
+                return JS_ThrowInternalError(ctx, "storage.unzip:fail permission denied");
+            }
+            std::filesystem::create_directories(target, ec);
+            std::string archiveError;
+            if (!extractArchiveTo(resolved, target, archiveError)) {
+                return JS_ThrowInternalError(ctx, "storage.unzip:fail %s", archiveError.c_str());
+            }
+            return JS_NewBool(ctx, true);
+        }
+        if (op == "space") {
+            JSValue result = JS_NewObject(ctx);
+            double freeBytes = -1.0;
+            double totalBytes = -1.0;
+            struct statvfs info;
+            if (statvfs(resolved.c_str(), &info) == 0 && info.f_blocks > 0) {
+                totalBytes = static_cast<double>(info.f_blocks) *
+                             static_cast<double>(info.f_frsize);
+                freeBytes = static_cast<double>(info.f_bavail) *
+                            static_cast<double>(info.f_frsize);
+            }
+            JS_SetPropertyStr(ctx, result, "free", JS_NewFloat64(ctx, freeBytes));
+            JS_SetPropertyStr(ctx, result, "total", JS_NewFloat64(ctx, totalBytes));
+            return result;
+        }
+        return JS_UNDEFINED;
+    }
+
     static JSValue wxGetFileSystemManager(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         JSValue global = JS_GetGlobalObject(ctx);
         JSValue fm = JS_GetPropertyStr(ctx, global, "__nx_fsm");
@@ -2794,17 +3244,28 @@ struct RuntimeBridge {
         std::string rawPath, otherPath, encoding, dataBytes;
         bool recursive = false;
         bool isBinaryData = false;
+        long long position = -1;
+        long long length = -1;
         JSValue success = JS_UNDEFINED, fail = JS_UNDEFINED, complete = JS_UNDEFINED;
         if (sync) {
             if (argc > 0) rawPath = stringArg(ctx, argv[0]);
             if (op == "writeFile" || op == "appendFile") {
                 if (argc > 1) isBinaryData = readDataArg(ctx, argv[1], dataBytes);
                 if (argc > 2) encoding = stringArg(ctx, argv[2]);
+                // writeFileSync(filePath, data, encoding, position)
+                if (argc > 3) position = static_cast<long long>(numberArg(ctx, argv[3], -1.0));
             } else if (op == "readFile") {
                 if (argc > 1) encoding = stringArg(ctx, argv[1]);
+                // readFileSync(filePath, encoding, position, length)
+                if (argc > 2) position = static_cast<long long>(numberArg(ctx, argv[2], -1.0));
+                if (argc > 3) length = static_cast<long long>(numberArg(ctx, argv[3], -1.0));
+            } else if (op == "truncate") {
+                if (argc > 1) length = static_cast<long long>(numberArg(ctx, argv[1], 0.0));
             } else if (op == "mkdir" || op == "rmdir") {
                 if (argc > 1) recursive = boolArg(ctx, argv[1], false);
             } else if (op == "copyFile" || op == "rename") {
+                if (argc > 1) otherPath = stringArg(ctx, argv[1]);
+            } else if (op == "unzip") {
                 if (argc > 1) otherPath = stringArg(ctx, argv[1]);
             }
         } else if (argc > 0 && JS_IsObject(argv[0])) {
@@ -2817,6 +3278,9 @@ struct RuntimeBridge {
             if (op == "copyFile") {
                 rawPath = getStr("srcPath");
                 otherPath = getStr("destPath");
+            } else if (op == "unzip") {
+                rawPath = getStr("zipFilePath");
+                otherPath = getStr("targetPath");
             } else if (op == "rename") {
                 rawPath = getStr("oldPath");
                 otherPath = getStr("newPath");
@@ -2836,6 +3300,16 @@ struct RuntimeBridge {
             JSValue recursiveValue = JS_GetPropertyStr(ctx, argv[0], "recursive");
             recursive = boolArg(ctx, recursiveValue, false);
             JS_FreeValue(ctx, recursiveValue);
+            JSValue positionValue = JS_GetPropertyStr(ctx, argv[0], "position");
+            if (!JS_IsUndefined(positionValue) && !JS_IsNull(positionValue)) {
+                position = static_cast<long long>(numberArg(ctx, positionValue, -1.0));
+            }
+            JS_FreeValue(ctx, positionValue);
+            JSValue lengthValue = JS_GetPropertyStr(ctx, argv[0], "length");
+            if (!JS_IsUndefined(lengthValue) && !JS_IsNull(lengthValue)) {
+                length = static_cast<long long>(numberArg(ctx, lengthValue, -1.0));
+            }
+            JS_FreeValue(ctx, lengthValue);
             success = JS_GetPropertyStr(ctx, argv[0], "success");
             fail = JS_GetPropertyStr(ctx, argv[0], "fail");
             complete = JS_GetPropertyStr(ctx, argv[0], "complete");
@@ -2878,9 +3352,10 @@ struct RuntimeBridge {
         };
 
         if (rawPath.empty()) return finish(false, "empty path", JS_UNDEFINED);
-        bool needOther = op == "copyFile" || op == "rename";
+        bool needOther = op == "copyFile" || op == "rename" || op == "unzip";
         bool writeOp = op == "writeFile" || op == "appendFile" || op == "mkdir" ||
-                       op == "unlink" || op == "rmdir" || needOther;
+                       op == "unlink" || op == "rmdir" || op == "truncate" ||
+                       op == "copyFile" || op == "rename";
         std::string resolved, error;
         bool readFromPackageAllowed = true;
         (void)readFromPackageAllowed;
@@ -2903,7 +3378,7 @@ struct RuntimeBridge {
         std::error_code ec;
         if (op == "readFile") {
             std::string bytes;
-            if (!readFileBytes(resolved, bytes)) {
+            if (!readFileRange(resolved, position, length, bytes)) {
                 return finish(false, "no such file or directory", JS_UNDEFINED);
             }
             JSValue dataValue = JS_UNDEFINED;
@@ -2929,9 +3404,15 @@ struct RuntimeBridge {
             if (!isBinaryData) {
                 return finish(false, "invalid data", JS_UNDEFINED);
             }
-            if (!writeFileBytes(resolved, dataBytes.data(), dataBytes.size(),
+            if (!writeFileRange(resolved, dataBytes.data(), dataBytes.size(), position,
                                 op == "appendFile")) {
                 return finish(false, "write failed", JS_UNDEFINED);
+            }
+            return finish(true, error, JS_UNDEFINED);
+        }
+        if (op == "truncate") {
+            if (!truncateFile(resolved, length)) {
+                return finish(false, "truncate failed", JS_UNDEFINED);
             }
             return finish(true, error, JS_UNDEFINED);
         }
@@ -3012,6 +3493,15 @@ struct RuntimeBridge {
             JSValue result = JS_NewObject(ctx);
             JS_SetPropertyStr(ctx, result, "stats", stats);
             return finish(true, error, result);
+        }
+        if (op == "unzip") {
+            std::error_code ec;
+            std::filesystem::create_directories(resolvedOther, ec);
+            std::string archiveError;
+            if (!extractArchiveTo(resolved, resolvedOther, archiveError)) {
+                return finish(false, archiveError, JS_UNDEFINED);
+            }
+            return finish(true, error, JS_UNDEFINED);
         }
         if (op == "access") {
             if (!std::filesystem::exists(resolved, ec)) {
@@ -3839,6 +4329,20 @@ struct RuntimeBridge {
         return JS_UNDEFINED;
     }
 
+    static JSValue wxOnWindowResize(JSContext* ctx, JSValueConst, int argc,
+                                    JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) addEventHandler(ctx, runtime->windowResizeCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffWindowResize(JSContext* ctx, JSValueConst, int argc,
+                                     JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->windowResizeCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
     static JSValue wxOffAppShow(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
         JsRuntime* runtime = self(ctx);
         if (runtime) removeEventHandler(ctx, runtime->appShowCallbacks, argc, argv);
@@ -4249,6 +4753,174 @@ struct RuntimeBridge {
         return context;
     }
 
+    // ---- 离屏画布与画布导出 ----
+
+    static JSValue wxOffscreenGetContext(JSContext* ctx, JSValueConst, int, JSValueConst*,
+                                         int, JSValue* data) {
+        JSValue idValue = (data && JS_IsString(data[0])) ? JS_DupValue(ctx, data[0])
+                                                         : JS_NewString(ctx, "");
+        // 复用屏幕画布的绘制指令构造，id 用 "__offscreen_N" 与屏幕节点区分开。
+        JSValue context = wxCreateCanvasContext(ctx, JS_UNDEFINED, 1, &idValue);
+        JS_FreeValue(ctx, idValue);
+        return context;
+    }
+
+    static JSValue wxCreateOffscreenCanvas(JSContext* ctx, JSValueConst, int argc,
+                                            JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        int width = 300;
+        int height = 150;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            JSValue widthValue = JS_GetPropertyStr(ctx, argv[0], "width");
+            JSValue heightValue = JS_GetPropertyStr(ctx, argv[0], "height");
+            width = static_cast<int>(numberArg(ctx, widthValue, 300.0));
+            height = static_cast<int>(numberArg(ctx, heightValue, 150.0));
+            JS_FreeValue(ctx, widthValue);
+            JS_FreeValue(ctx, heightValue);
+        }
+        const std::string id = "__offscreen_" + std::to_string(runtime->nextOffscreenId++);
+        JSValue canvas = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, canvas, "_canvasId", JS_NewString(ctx, id.c_str()));
+        JS_SetPropertyStr(ctx, canvas, "width", JS_NewInt32(ctx, width));
+        JS_SetPropertyStr(ctx, canvas, "height", JS_NewInt32(ctx, height));
+        JSValue data[1] = {JS_NewString(ctx, id.c_str())};
+        JS_SetPropertyStr(ctx, canvas, "getContext",
+                          JS_NewCFunctionData(ctx, wxOffscreenGetContext, 1, 0, 1, data));
+        JS_FreeValue(ctx, data[0]);
+        return canvas;
+    }
+
+    static JSValue wxCanvasToTempFilePath(JSContext* ctx, JSValueConst, int argc,
+                                          JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue canvasIdValue = JS_GetPropertyStr(ctx, argv[0], "canvasId");
+        JSValue canvasValue = JS_GetPropertyStr(ctx, argv[0], "canvas");
+        JSValue destWidthValue = JS_GetPropertyStr(ctx, argv[0], "destWidth");
+        JSValue destHeightValue = JS_GetPropertyStr(ctx, argv[0], "destHeight");
+        JSValue success = JS_GetPropertyStr(ctx, argv[0], "success");
+        JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+        JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+
+        std::string canvasId = stringArg(ctx, canvasIdValue);
+        if (canvasId.empty() && JS_IsObject(canvasValue)) {
+            JSValue innerId = JS_GetPropertyStr(ctx, canvasValue, "_canvasId");
+            canvasId = stringArg(ctx, innerId);
+            JS_FreeValue(ctx, innerId);
+        }
+        const int destWidth = static_cast<int>(numberArg(ctx, destWidthValue, 0.0));
+        const int destHeight = static_cast<int>(numberArg(ctx, destHeightValue, 0.0));
+
+        JSValue successDup = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success)
+                                                         : JS_UNDEFINED;
+        JSValue failDup = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
+        JSValue completeDup = JS_IsFunction(ctx, complete) ? JS_DupValue(ctx, complete)
+                                                           : JS_UNDEFINED;
+        std::weak_ptr<bool> weak = runtime->alive;
+        std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
+        runtime->host->exportCanvas(
+            canvasId, destWidth, destHeight,
+            [runtime, weak, rtWeak, successDup, failDup, completeDup](bool ok,
+                                                                     const std::string& result) {
+                auto rt = rtWeak.lock();
+                if (!rt) return;
+                rt->postToScript([runtime, weak, ok, result, successDup, failDup,
+                                  completeDup]() {
+                    auto token = weak.lock();
+                    if (!token || !*token || !runtime->context) return;
+                    JSContext* ctx = runtime->context;
+                    JSValue payload = JS_NewObject(ctx);
+                    if (ok) {
+                        JS_SetPropertyStr(ctx, payload, "tempFilePath",
+                                          JS_NewString(ctx, result.c_str()));
+                        invoke(runtime, successDup, runtime->page, 1, &payload);
+                    } else {
+                        JS_SetPropertyStr(
+                            ctx, payload, "errMsg",
+                            JS_NewString(ctx,
+                                         ("canvasToTempFilePath:fail " + result).c_str()));
+                        invoke(runtime, failDup, runtime->page, 1, &payload);
+                    }
+                    invoke(runtime, completeDup, runtime->page, 1, &payload);
+                    JS_FreeValue(ctx, payload);
+                    JS_FreeValue(ctx, successDup);
+                    JS_FreeValue(ctx, failDup);
+                    JS_FreeValue(ctx, completeDup);
+                });
+            });
+        JS_FreeValue(ctx, canvasIdValue);
+        JS_FreeValue(ctx, canvasValue);
+        JS_FreeValue(ctx, destWidthValue);
+        JS_FreeValue(ctx, destHeightValue);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, fail);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
+    // ---- WebSocket 全局接口（作用于最近一次 connectSocket） ----
+
+    static JSValue wxGlobalSocketOn(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                                    int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || argc <= 0 || !JS_IsFunction(ctx, argv[0])) return JS_UNDEFINED;
+        const std::string event = toStd(ctx, data[0]);
+        JSValue* target = nullptr;
+        if (event == "open") target = &runtime->globalSocketHandlers.onOpen;
+        else if (event == "message") target = &runtime->globalSocketHandlers.onMessage;
+        else if (event == "error") target = &runtime->globalSocketHandlers.onError;
+        else if (event == "close") target = &runtime->globalSocketHandlers.onClose;
+        if (!target) return JS_UNDEFINED;
+        JS_FreeValue(ctx, *target);
+        *target = JS_DupValue(ctx, argv[0]);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGlobalSocketSend(JSContext* ctx, JSValueConst, int argc,
+                                      JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || runtime->defaultSocketId == 0 || argc <= 0) return JS_UNDEFINED;
+        std::string payload;
+        if (JS_IsString(argv[0])) {
+            payload = toStd(ctx, argv[0]);
+        } else if (JS_IsObject(argv[0])) {
+            JSValue dataValue = JS_GetPropertyStr(ctx, argv[0], "data");
+            if (JS_IsString(dataValue)) {
+                payload = toStd(ctx, dataValue);
+            } else if (!JS_IsUndefined(dataValue)) {
+                bool ok = false;
+                payload = runtime->serializeJs(dataValue, &ok);
+            }
+            JS_FreeValue(ctx, dataValue);
+        }
+        runtime->sendSocket(runtime->defaultSocketId, payload);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGlobalSocketClose(JSContext* ctx, JSValueConst, int argc,
+                                       JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        JSValue success = JS_UNDEFINED;
+        JSValue complete = JS_UNDEFINED;
+        if (argc > 0 && JS_IsObject(argv[0])) {
+            success = JS_GetPropertyStr(ctx, argv[0], "success");
+            complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+        }
+        if (runtime->defaultSocketId != 0) {
+            runtime->closeSocket(runtime->defaultSocketId);
+            runtime->defaultSocketId = 0;
+        }
+        invoke(runtime, success, runtime->page, 0, nullptr);
+        invoke(runtime, complete, runtime->page, 0, nullptr);
+        JS_FreeValue(ctx, success);
+        JS_FreeValue(ctx, complete);
+        return JS_UNDEFINED;
+    }
+
     // ---- WebSocket ----
 
     static JSValue wxSocketOn(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
@@ -4302,6 +4974,7 @@ struct RuntimeBridge {
         if (url.empty()) return task;
 
         const int id = runtime->openSocket(url);
+        runtime->defaultSocketId = id;
         JSValue idValue = JS_NewInt32(ctx, id);
         JS_SetPropertyStr(ctx, task, "socketId", JS_DupValue(ctx, idValue));
 
@@ -4450,6 +5123,11 @@ JsRuntime::~JsRuntime() {
         freeList(rejectionCallbacks);
         freeList(appShowCallbacks);
         freeList(appHideCallbacks);
+        freeList(windowResizeCallbacks);
+        JS_FreeValue(context, globalSocketHandlers.onOpen);
+        JS_FreeValue(context, globalSocketHandlers.onMessage);
+        JS_FreeValue(context, globalSocketHandlers.onError);
+        JS_FreeValue(context, globalSocketHandlers.onClose);
         freeList(accelCallbacks);
         freeList(gyroCallbacks);
         freeList(captureCallbacks);
@@ -4823,6 +5501,25 @@ JsonValue JsRuntime::parseJsonSafe(const std::string& text) {
     return parseJson(text, &error);
 }
 
+void JsRuntime::dispatchWindowResize(double width, double height) {
+    std::lock_guard<std::recursive_timed_mutex> lock(mutex);
+    syncStackTop();
+    if (!context || windowResizeCallbacks.empty()) return;
+    JSValue event = JS_NewObject(context);
+    JS_SetPropertyStr(context, event, "size", JS_NewObject(context));
+    JSValue size = JS_GetPropertyStr(context, event, "size");
+    JS_SetPropertyStr(context, size, "windowWidth", JS_NewFloat64(context, width));
+    JS_SetPropertyStr(context, size, "windowHeight", JS_NewFloat64(context, height));
+    JS_FreeValue(context, size);
+    const std::vector<JSValue> snapshot = windowResizeCallbacks;
+    for (JSValue fn : snapshot) {
+        JSValue dup = JS_DupValue(context, fn);
+        callJsFunction(dup, page, 1, &event, "onWindowResize");
+        JS_FreeValue(context, dup);
+    }
+    JS_FreeValue(context, event);
+}
+
 std::string JsRuntime::exceptionText() {
     if (!context) return "no context";
     JSValue exception = JS_GetException(context);
@@ -5038,6 +5735,8 @@ void JsRuntime::installWx() {
     set("offError", RuntimeBridge::wxOffError, 1);
     set("onUnhandledRejection", RuntimeBridge::wxOnUnhandledRejection, 1);
     set("offUnhandledRejection", RuntimeBridge::wxOffUnhandledRejection, 1);
+    set("onWindowResize", RuntimeBridge::wxOnWindowResize, 1);
+    set("offWindowResize", RuntimeBridge::wxOffWindowResize, 1);
     for (const char* name : {"showNavigationBarLoading", "hideNavigationBarLoading",
                              "reportAnalytics", "reportEvent"}) {
         set(name, RuntimeBridge::wxNoop, 1);
@@ -5056,10 +5755,34 @@ void JsRuntime::installWx() {
     set("uploadFile", RuntimeBridge::wxUploadFile, 1);
     set("createVideoContext", RuntimeBridge::wxCreateVideoContext, 1);
     set("createCanvasContext", RuntimeBridge::wxCreateCanvasContext, 1);
+    set("createOffscreenCanvas", RuntimeBridge::wxCreateOffscreenCanvas, 1);
+    set("canvasToTempFilePath", RuntimeBridge::wxCanvasToTempFilePath, 1);
     set("getGamepadState", RuntimeBridge::wxGetGamepadState, 0);
     set("setKeepScreenOn", RuntimeBridge::wxSetKeepScreenOn, 1);
     set("downloadFile", RuntimeBridge::wxDownloadFile, 1);
     set("connectSocket", RuntimeBridge::wxConnectSocket, 1);
+    set("sendSocketMessage", RuntimeBridge::wxGlobalSocketSend, 1);
+    set("closeSocket", RuntimeBridge::wxGlobalSocketClose, 1);
+    {
+        struct SocketEventEntry {
+            const char* name;
+            const char* event;
+        };
+        static const SocketEventEntry kSocketEvents[] = {
+            {"onSocketOpen", "open"},
+            {"onSocketMessage", "message"},
+            {"onSocketError", "error"},
+            {"onSocketClose", "close"},
+        };
+        for (const auto& entry : kSocketEvents) {
+            JSValue socketData[1] = {JS_NewString(context, entry.event)};
+            JS_SetPropertyStr(
+                context, wx, entry.name,
+                JS_NewCFunctionData(context, RuntimeBridge::wxGlobalSocketOn, 1, 0, 1,
+                                    socketData));
+            JS_FreeValue(context, socketData[0]);
+        }
+    }
     set("createInnerAudioContext", RuntimeBridge::wxCreateInnerAudioContext, 0);
     set("getBackgroundAudioManager", RuntimeBridge::wxGetBackgroundAudioManager, 0);
     set("showActionSheet", RuntimeBridge::wxShowActionSheet, 1);
@@ -5116,6 +5839,8 @@ void JsRuntime::installWx() {
             {"rename", 1, false},     {"renameSync", 2, true},
             {"rmdir", 1, false},      {"rmdirSync", 2, true},
             {"stat", 1, false},       {"statSync", 1, true},
+            {"truncate", 1, false},   {"truncateSync", 2, true},
+            {"unzip", 1, false},      {"unzipSync", 2, true},
             {"unlink", 1, false},     {"unlinkSync", 1, true},
             {"writeFile", 1, false},  {"writeFileSync", 3, true},
         };
@@ -5246,6 +5971,27 @@ void JsRuntime::installWx() {
                                       RuntimeBridge::guardNative<RuntimeBridge::wxNxNfcState>,
                                       "state", 0));
     JS_SetPropertyStr(context, nxNamespace, "nfc", nfcNamespace);
+
+    // wx.nx.storage：SD 卡 / 主目录直读（上传选文件、下载写盘、剩余空间）。
+    JSValue storageNamespace = JS_NewObject(context);
+    struct StorageEntry {
+        const char* name;
+        int length;
+    };
+    static const StorageEntry kStorageEntries[] = {
+        {"root", 0},      {"list", 1},     {"stat", 1},     {"mkdir", 2},
+        {"readFile", 3},  {"writeFile", 4}, {"unlink", 1},  {"rename", 2},
+        {"copyFile", 2},  {"space", 1},    {"exists", 1},   {"unzip", 2},
+    };
+    for (const auto& entry : kStorageEntries) {
+        JSValue entryData[1] = {JS_NewString(context, entry.name)};
+        JS_SetPropertyStr(
+            context, storageNamespace, entry.name,
+            JS_NewCFunctionData(context, RuntimeBridge::wxStorageCall, entry.length, 0, 1,
+                                entryData));
+        JS_FreeValue(context, entryData[0]);
+    }
+    JS_SetPropertyStr(context, nxNamespace, "storage", storageNamespace);
 
     JS_SetPropertyStr(context, wx, "nx", nxNamespace);
 
@@ -5580,8 +6326,15 @@ void JsRuntime::pollSockets() {
 
     for (int id : ids) {
         auto socketIt = sockets.find(id);
+        if (socketIt == sockets.end()) continue;
+        // 没有专属回调时退回 wx.onSocketOpen 之类的全局回调。
         auto handlerIt = socketHandlers.find(id);
-        if (socketIt == sockets.end() || handlerIt == socketHandlers.end()) continue;
+        const SocketHandlers* handlers =
+            handlerIt != socketHandlers.end() ? &handlerIt->second : &globalSocketHandlers;
+        if (JS_IsUndefined(handlers->onOpen) && JS_IsUndefined(handlers->onMessage) &&
+            JS_IsUndefined(handlers->onError) && JS_IsUndefined(handlers->onClose)) {
+            continue;
+        }
 
         std::deque<WsClient::Event> events;
         {
@@ -5589,10 +6342,10 @@ void JsRuntime::pollSockets() {
             events.swap(socketIt->second->events);
         }
         // 回调里可能直接 close()，先把回调值取出来，避免迭代器失效。
-        JSValue openHandler = JS_DupValue(context, handlerIt->second.onOpen);
-        JSValue messageHandler = JS_DupValue(context, handlerIt->second.onMessage);
-        JSValue errorHandler = JS_DupValue(context, handlerIt->second.onError);
-        JSValue closeHandler = JS_DupValue(context, handlerIt->second.onClose);
+        JSValue openHandler = JS_DupValue(context, handlers->onOpen);
+        JSValue messageHandler = JS_DupValue(context, handlers->onMessage);
+        JSValue errorHandler = JS_DupValue(context, handlers->onError);
+        JSValue closeHandler = JS_DupValue(context, handlers->onClose);
 
         for (const auto& event : events) {
             JSValue handler = JS_UNDEFINED;

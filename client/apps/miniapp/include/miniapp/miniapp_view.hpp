@@ -111,6 +111,10 @@ public:
                       double value = 0.0,
                       const std::string& text = std::string()) override;
     JsonValue audioState(const std::string& id) override;
+    std::string externalRoot() override;
+    JsonValue videoTracks(const std::string& id) override;
+    void exportCanvas(const std::string& canvasId, int destWidth, int destHeight,
+                      std::function<void(bool, const std::string&)> done) override;
     JsonValue pageStack() override;
     std::string userDataDir() override;
     void showActionSheet(const std::string& title,
@@ -207,6 +211,14 @@ private:
         bool active = false;
         std::vector<std::string> urls;
         int index = 0;
+    };
+
+    // canvasToTempFilePath：请求在本帧绘制完成后从帧缓冲读回画布像素。
+    struct CanvasExportRequest {
+        std::string canvasId;
+        int destWidth = 0;
+        int destHeight = 0;
+        std::function<void(bool, const std::string&)> done;
     };
 
     void loadPackage();
@@ -433,6 +445,8 @@ private:
     float pageScrollTarget = 0.0f;
     double pageScrollStart = 0.0;
     int pageScrollDuration = 0;
+    std::vector<CanvasExportRequest> canvasExports;
+    void flushCanvasExports(float width, float height);
     // 上一次生效的 autofocus 节点路径，用于弹窗出现时只抢一次焦点。
     std::string lastAutoFocusPath;
     // 弹窗打开前的焦点路径，关闭弹窗后还原。

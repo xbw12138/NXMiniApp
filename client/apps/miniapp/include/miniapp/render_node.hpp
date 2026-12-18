@@ -89,6 +89,7 @@ struct RenderNode {
     double videoPlaybackRate = 0.0;  // 0 = 使用 mpv 默认（1.0）
     int videoVolume = -1;            // -1 = 不覆盖
     std::string videoSubtitle;       // 外挂字幕地址（可为 SMB 路径）
+    int videoAudioTrack = -1;        // -1 = 不覆盖，其它为 mpv 音轨 id
     // 事件去重游标：避免每帧重复派发 loadedmetadata / seekcomplete。
     bool videoMetadataDispatched = false;
     // 播完事件是边沿触发：同一段视频只派发一次，否则停止/加载过程中的

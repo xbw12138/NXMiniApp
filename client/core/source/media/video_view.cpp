@@ -12,6 +12,8 @@
 #include <borealis/core/logger.hpp>
 #include <borealis/core/platform.hpp>
 
+#include <nlohmann/json.hpp>
+
 namespace nxkit {
 
 VideoView::VideoView() {
@@ -125,6 +127,40 @@ void VideoView::clearSubtitles() {
     pendingSubtitles.clear();
 #ifdef NXKIT_WITH_MPV
     if (registered) mpv().command_async("sub-remove", "all");
+#endif
+}
+
+std::vector<VideoView::AudioTrack> VideoView::audioTracks() {
+    std::vector<AudioTrack> tracks;
+#ifdef NXKIT_WITH_MPV
+    if (!registered) return tracks;
+    // mpv 的 track-list 是 node 属性，用 property_string 读出来就是 JSON。
+    const std::string text = mpv().getString("track-list");
+    if (text.empty()) return tracks;
+    nlohmann::json list = nlohmann::json::parse(text, nullptr, false);
+    if (list.is_discarded() || !list.is_array()) return tracks;
+    for (const auto& item : list) {
+        if (!item.is_object()) continue;
+        if (item.value("type", std::string()) != "audio") continue;
+        AudioTrack track;
+        track.id = item.value("id", 0);
+        track.lang = item.value("lang", std::string());
+        track.title = item.value("title", std::string());
+        track.selected = item.value("selected", false);
+        tracks.push_back(std::move(track));
+    }
+#endif
+    return tracks;
+}
+
+bool VideoView::setAudioTrack(int trackId) {
+#ifdef NXKIT_WITH_MPV
+    if (!registered) return false;
+    mpv().command_async("set", "aid", trackId);
+    return true;
+#else
+    (void)trackId;
+    return false;
 #endif
 }
 

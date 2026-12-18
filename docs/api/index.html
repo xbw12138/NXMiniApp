@@ -32,7 +32,7 @@
     <table>
       <thead><tr><th>接口</th><th>参数</th><th>回调</th></tr></thead>
       <tbody>
-        <tr><td><code>wx.request</code></td><td><code>url</code>、<code>method</code>（GET/HEAD/POST/PUT/DELETE/PATCH）、<code>data</code>、<code>header</code>、<code>timeout</code>（毫秒，默认 60000）、<code>responseType</code>（<code>text</code> / <code>arraybuffer</code>）</td><td>返回 <code>RequestTask</code>（<code>abort()</code> / <code>onHeadersReceived(cb)</code> / <code>offHeadersReceived()</code>）；<code>success({ data, statusCode, header, cookies })</code> / <code>fail({ errMsg, statusCode, data, header })</code> / <code>complete()</code></td></tr>
+        <tr><td><code>wx.request</code></td><td><code>url</code>、<code>method</code>（GET/HEAD/POST/PUT/DELETE/PATCH，以及 <code>PROPFIND</code> / <code>MKCOL</code> / <code>MOVE</code> / <code>COPY</code> 等任意方法）、<code>data</code>、<code>header</code>、<code>timeout</code>（毫秒，默认 60000）、<code>responseType</code>（<code>text</code> / <code>arraybuffer</code>）</td><td>返回 <code>RequestTask</code>（<code>abort()</code> / <code>onHeadersReceived(cb)</code> / <code>offHeadersReceived()</code>）；<code>success({ data, statusCode, header, cookies })</code> / <code>fail({ errMsg, statusCode, data, header })</code> / <code>complete()</code>。非标准方法（WebDAV 等）走 libcurl 原样发送，不会被降级成 GET</td></tr>
         <tr><td><code>wx.uploadFile</code></td><td><code>url</code>、<code>filePath</code>、<code>name</code>、<code>header</code>、<code>formData</code></td><td>构造 multipart/form-data 上传本地文件，返回 <code>UploadTask</code>（<code>abort()</code> / <code>onProgressUpdate(cb)</code> / <code>offProgressUpdate()</code>）；<code>success({ data, statusCode })</code></td></tr>
         <tr><td><code>wx.downloadFile</code></td><td><code>url</code>、<code>header</code></td><td>下载到小程序私有缓存目录，返回 <code>DownloadTask</code>（<code>abort()</code> / <code>onProgressUpdate(cb)</code> / <code>offProgressUpdate()</code>）；<code>success({ tempFilePath, statusCode })</code>；<code>tempFilePath</code> 可直接给 <code>&lt;image src&gt;</code>、<code>wx.playVoice</code> 或 canvas 的 <code>drawImage</code>。文件按 URL 哈希命名，重复下载会覆盖，退出小程序不会自动清理</td></tr>
         <tr><td><code>wx.setKeepScreenOn({ keepScreenOn })</code></td><td><code>keepScreenOn</code>：布尔</td><td>阻止播放/游戏过程中系统自动息屏；视频播放和退出小程序时容器会自动释放，脚本无需手动还原</td></tr>
@@ -172,6 +172,8 @@ wx.media.library({
         <tr><td><code>requestAnimationFrame(fn)</code></td><td><code>fn(timestamp)</code></td><td>每帧回调一次（容器 tick 驱动），返回可用于 <code>cancelAnimationFrame</code> 的 id；回调里需要再次注册才会持续触发</td></tr>
         <tr><td><code>cancelAnimationFrame(id)</code></td><td><code>id</code></td><td>取消尚未执行的帧回调</td></tr>
         <tr><td><code>wx.connectSocket({ url })</code></td><td><code>url</code> 支持 <code>ws://</code> 与 <code>wss://</code></td><td>返回 SocketTask：<code>onOpen(cb)</code> / <code>onMessage(cb)</code> / <code>onError(cb)</code> / <code>onClose(cb)</code> / <code>send({ data })</code> / <code>close()</code>。网络线程收包，回调在主线程按帧派发</td></tr>
+        <tr><td><code>wx.sendSocketMessage</code> / <code>wx.closeSocket</code></td><td><code>data</code></td><td>作用于最近一次 <code>connectSocket</code> 的连接</td></tr>
+        <tr><td><code>wx.onSocketOpen</code> / <code>onSocketMessage</code> / <code>onSocketError</code> / <code>onSocketClose</code></td><td>回调函数</td><td>全局 socket 事件；SocketTask 没有注册专属回调时由全局回调兜底</td></tr>
       </tbody>
     </table>
 <pre><code>// 手柄驱动的方块 + 联机回显
@@ -280,13 +282,15 @@ ctx.draw();</code></pre>
     <table>
       <thead><tr><th>接口</th><th>参数</th><th>说明</th></tr></thead>
       <tbody>
-        <tr><td><code>wx.createVideoContext(id)</code></td><td><code>id</code> 对应 <code>&lt;video id="..."&gt;</code></td><td>返回控制器：<code>play()</code> / <code>pause()</code> / <code>stop()</code> / <code>seek(seconds)</code> / <code>requestFullScreen()</code> / <code>exitFullScreen()</code> / <code>setPlaybackRate(rate)</code> / <code>setVolume(0-100)</code> / <code>addSubtitle(url)</code></td></tr>
+        <tr><td><code>wx.createVideoContext(id)</code></td><td><code>id</code> 对应 <code>&lt;video id="..."&gt;</code></td><td>返回控制器：<code>play()</code> / <code>pause()</code> / <code>stop()</code> / <code>seek(seconds)</code> / <code>requestFullScreen()</code> / <code>exitFullScreen()</code> / <code>setPlaybackRate(rate)</code> / <code>setVolume(0-100)</code> / <code>addSubtitle(url)</code>；另有 <code>getAudioTracks()</code> 返回 <code>[{ id, lang, title, selected }]</code>、<code>switchAudioTrack(id)</code> 切音轨（微信无此 API，容器扩展）</td></tr>
         <tr><td><code>wx.createInnerAudioContext()</code></td><td>—</td><td>返回音频实例：属性 <code>src</code>、<code>autoplay</code>、<code>loop</code>、<code>volume(0-1)</code>、<code>startTime</code>、只读 <code>duration</code> / <code>currentTime</code> / <code>paused</code>；方法 <code>play()</code> / <code>pause()</code> / <code>stop()</code> / <code>seek(t)</code> / <code>destroy()</code>；事件 <code>onPlay</code> / <code>onPause</code> / <code>onStop</code> / <code>onEnded</code> / <code>onCanplay</code> / <code>onError</code> / <code>onSeeked</code></td></tr>
         <tr><td><code>wx.getBackgroundAudioManager()</code></td><td>—</td><td>全局后台音频单例，复用内部音频上下文：<code>src</code>（赋值后自动播放）、<code>title</code> / <code>epname</code> / <code>singer</code> / <code>coverImgUrl</code>、<code>play</code> / <code>pause</code> / <code>stop</code> / <code>seek</code>、<code>onPlay</code> / <code>onPause</code> / <code>onStop</code> / <code>onEnded</code> / <code>onTimeUpdate</code> / <code>onCanplay</code> / <code>onError</code> 等事件</td></tr>
         <tr><td><code>wx.chooseImage</code></td><td><code>count</code>（最多 9）</td><td>在用户目录与缓存目录中列出可用图片，返回 <code>{ tempFilePaths, tempFiles }</code>；当前环境没有相册选择器时按可用图片自动选取</td></tr>
         <tr><td><code>wx.previewImage</code></td><td><code>urls</code>、<code>current</code></td><td>全屏图片查看器，左右/触屏切换、B 退出</td></tr>
         <tr><td><code>wx.getImageInfo</code></td><td><code>src</code></td><td>读取本地/包内图片尺寸与类型，<code>success({ width, height, path, type, orientation })</code></td></tr>
         <tr><td><code>wx.compressImage</code></td><td><code>src</code>、<code>quality</code></td><td>返回压缩后的临时文件路径（无 JPEG 编码器时按原图复制到缓存目录，保证临时路径可用）</td></tr>
+        <tr><td><code>wx.canvasToTempFilePath</code></td><td><code>canvasId</code> 或 <code>canvas</code>、<code>destWidth</code>、<code>destHeight</code></td><td>把画布当前内容导出为 PNG，<code>success({ tempFilePath })</code>。实现方式是在本帧绘制完成后从帧缓冲读回画布矩形，因此画布需要可见；<code>destWidth</code> / <code>destHeight</code> 非 0 时做最近邻缩放</td></tr>
+        <tr><td><code>wx.createOffscreenCanvas({ width, height })</code></td><td><code>width</code>、<code>height</code></td><td>返回离屏画布对象，<code>getContext('2d')</code> 与屏幕画布用法一致；绘制指令保存在内存中，导出暂只支持屏幕画布</td></tr>
       </tbody>
     </table>
 <pre><code>const ctx = wx.createVideoContext('demoVideo');
@@ -370,8 +374,8 @@ wx.miniapp.launch(recent[0].id);</code></pre>
     <table>
       <thead><tr><th>接口</th><th>说明</th></tr></thead>
       <tbody>
-        <tr><td><code>fs.readFile / readFileSync</code></td><td>读取文本或二进制；传入 <code>encoding</code>（如 <code>utf8</code>）返回字符串，否则返回 <code>ArrayBuffer</code></td></tr>
-        <tr><td><code>fs.writeFile / writeFileSync</code></td><td>写入字符串或 <code>ArrayBuffer</code>（覆盖）</td></tr>
+        <tr><td><code>fs.readFile / readFileSync</code></td><td>读取文本或二进制；<code>encoding</code> 非空返回字符串，否则返回 <code>ArrayBuffer</code>；支持 <code>position</code> / <code>length</code> 分片读取，用于分片上传、分段下载与增量哈希</td></tr>
+        <tr><td><code>fs.writeFile / writeFileSync</code></td><td>写入字符串或 <code>ArrayBuffer</code>；不传 <code>position</code> 时覆盖整个文件，传 <code>position</code> 时写到指定偏移（分段下载用）</td></tr>
         <tr><td><code>fs.appendFile / appendFileSync</code></td><td>追加写入字符串或 <code>ArrayBuffer</code></td></tr>
         <tr><td><code>fs.mkdir / mkdirSync</code></td><td>创建目录，支持 <code>recursive</code></td></tr>
         <tr><td><code>fs.readdir / readdirSync</code></td><td>列出目录文件名</td></tr>
@@ -379,6 +383,8 @@ wx.miniapp.launch(recent[0].id);</code></pre>
         <tr><td><code>fs.access / accessSync</code></td><td>判断文件或目录是否存在</td></tr>
         <tr><td><code>fs.unlink / unlinkSync</code></td><td>删除文件</td></tr>
         <tr><td><code>fs.rmdir / rmdirSync</code></td><td>删除目录，支持 <code>recursive</code></td></tr>
+        <tr><td><code>fs.truncate / truncateSync</code></td><td>把文件截断或扩展到指定长度，用于下载前预分配</td></tr>
+        <tr><td><code>fs.unzip / unzipSync</code></td><td>按魔数识别 zip / tar / tar.gz 并解压到目标目录（zip 支持 store 与 deflate），自动创建子目录，拒绝 <code>..</code> 越界条目</td></tr>
         <tr><td><code>fs.copyFile / copyFileSync</code></td><td>复制文件（覆盖目标）</td></tr>
         <tr><td><code>fs.rename / renameSync</code></td><td>重命名/移动文件</td></tr>
         <tr><td><code>wx.saveFile</code> / <code>wx.getSavedFileList</code> / <code>wx.removeSavedFile</code></td><td>把临时文件保存到用户目录 <code>saved/</code>，查询与删除已保存文件</td></tr>
@@ -390,6 +396,31 @@ const root = wx.env.USER_DATA_PATH;
 fs.mkdirSync(root + '/notes', true);
 fs.writeFileSync(root + '/notes/a.txt', 'hello', 'utf8');
 console.log(fs.readFileSync(root + '/notes/a.txt', 'utf8'));</code></pre>
+
+    <h2 id="storage">外部存储（SD 卡）</h2>
+    <p>
+      <code>fs</code> 只能访问小程序自己的用户目录与缓存目录。需要浏览整张 SD 卡（上传选文件）
+      或把下载写到用户指定目录时，用 <code>wx.nx.storage</code>：它直接读写 <code>externalRoot()</code>
+      （Switch 上是 SD 卡根 <code>/</code>，桌面版是用户主目录），不做沙盒限制，但会规范化路径并拒绝越界。
+    </p>
+    <table>
+      <thead><tr><th>接口</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>wx.nx.storage.root()</code></td><td>返回外部存储根路径</td></tr>
+        <tr><td><code>list(dirPath)</code></td><td>列目录，返回 <code>[{ name, path, isDir, size, mtime }]</code></td></tr>
+        <tr><td><code>stat(path)</code></td><td>返回 <code>Stats</code>，字段与 <code>fs.stat</code> 一致</td></tr>
+        <tr><td><code>exists(path)</code> / <code>mkdir(path, recursive)</code></td><td>存在性判断与建目录</td></tr>
+        <tr><td><code>readFile(path, position, length)</code></td><td>返回 <code>ArrayBuffer</code>，支持分片读取</td></tr>
+        <tr><td><code>writeFile(path, data, position, append)</code></td><td>分片/追加写入，适合分段下载</td></tr>
+        <tr><td><code>unlink</code> / <code>rename</code> / <code>copyFile</code></td><td>删除、重命名、复制</td></tr>
+        <tr><td><code>unzip(archivePath, targetDir)</code></td><td>直接解压 SD 卡上的 zip / tar / tar.gz</td></tr>
+        <tr><td><code>space(path)</code></td><td>返回 <code>{ free, total }</code>（字节）；无法查询时为 -1</td></tr>
+      </tbody>
+    </table>
+<pre><code>const sd = wx.nx.storage;
+const dir = sd.root() + '/switch';
+sd.list(dir).forEach(f => console.log(f.name, f.isDir ? 'dir' : f.size));
+console.log('剩余空间', sd.space(dir).free);</code></pre>
 
     <h2 id="device">设备与事件</h2>
     <table>
@@ -403,6 +434,7 @@ console.log(fs.readFileSync(root + '/notes/a.txt', 'utf8'));</code></pre>
         <tr><td><code>wx.onMemoryWarning</code> / <code>offMemoryWarning</code></td><td>注册内存告警回调（宿主按内存压力分级触发）</td></tr>
         <tr><td><code>wx.onError</code> / <code>wx.onUnhandledRejection</code></td><td>脚本异常与未处理 Promise 拒绝回调，同时写入宿主日志</td></tr>
         <tr><td><code>wx.onAppShow</code> / <code>wx.onAppHide</code></td><td>小程序前后台切换事件</td></tr>
+        <tr><td><code>wx.onWindowResize</code> / <code>offWindowResize</code></td><td>窗口尺寸变化，回调收到 <code>{ size: { windowWidth, windowHeight } }</code></td></tr>
       </tbody>
     </table>
 

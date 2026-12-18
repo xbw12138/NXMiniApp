@@ -68,6 +68,18 @@ public:
     void addSubtitle(const std::string& url);
     /// Drop all currently attached external subtitles.
     void clearSubtitles();
+
+    /// 当前媒体的一条音轨。
+    struct AudioTrack {
+        int id = 0;
+        std::string lang;
+        std::string title;
+        bool selected = false;
+    };
+    /// 当前媒体的音轨列表；没有加载媒体时为空。
+    std::vector<AudioTrack> audioTracks();
+    /// 切换音轨（参数为 track-list 里的音轨 id）。
+    bool setAudioTrack(int trackId);
     /// Resume playback (no-op if nothing loaded).
     void resume();
     /// Pause playback.

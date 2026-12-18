@@ -1,8 +1,12 @@
 #include "nxkit/http_client.hpp"
 
+#include <borealis/core/logger.hpp>
+#include <curl/curl.h>
+
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <thread>
 
 namespace nxkit {
 
@@ -200,6 +204,100 @@ std::string upperText(std::string value) {
     return value;
 }
 
+size_t curlWriteBody(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    auto* out = static_cast<std::string*>(userdata);
+    out->append(ptr, size * nmemb);
+    return size * nmemb;
+}
+
+size_t curlWriteHeader(char* buffer, size_t size, size_t nitems, void* userdata) {
+    auto* out = static_cast<std::string*>(userdata);
+    out->append(buffer, size * nitems);
+    return size * nitems;
+}
+
+// cpr 这一版没有 CustomRequest，WebDAV 的 PROPFIND / MKCOL / MOVE / COPY
+// 走 cpr 会被降级成 GET，所以这里直接用 libcurl 把方法名原样发出去。
+HttpResult performCustomMethod(const std::string& verb, const std::string& url,
+                               const std::string& body, const cpr::Header& headers,
+                               bool verifySsl, bool followRedirects,
+                               const std::string& caBundle, int timeoutMs) {
+    HttpResult result;
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        result.transportError = true;
+        result.error = "curl init failed";
+        return result;
+    }
+    std::string responseBody;
+    std::string rawHeaders;
+    struct curl_slist* list = nullptr;
+    for (const auto& entry : headers) {
+        if (entry.first.empty()) continue;
+        list = curl_slist_append(list, (entry.first + ": " + entry.second).c_str());
+    }
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, verb.c_str());
+    if (list) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
+    if (!body.empty()) {
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+    }
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteBody);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, curlWriteHeader);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &rawHeaders);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, followRedirects ? 1L : 0L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeoutMs));
+    if (verifySsl) {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+        if (!caBundle.empty()) curl_easy_setopt(curl, CURLOPT_CAINFO, caBundle.c_str());
+    } else {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    }
+    const CURLcode code = curl_easy_perform(curl);
+    if (code == CURLE_OK) {
+        long status = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        result.status = status;
+        result.ok = status >= 200 && status < 300;
+        result.body = std::move(responseBody);
+        size_t pos = 0;
+        while (pos < rawHeaders.size()) {
+            const size_t end = rawHeaders.find("\r\n", pos);
+            const std::string line =
+                rawHeaders.substr(pos, end == std::string::npos ? std::string::npos
+                                                                : end - pos);
+            pos = end == std::string::npos ? rawHeaders.size() : end + 2;
+            const size_t colon = line.find(':');
+            if (colon == std::string::npos || colon == 0) continue;
+            const std::string name = lower(line.substr(0, colon));
+            std::string value = line.substr(colon + 1);
+            while (!value.empty() && value[0] == ' ') value.erase(value.begin());
+            result.headers[name] = value;
+            if (name == "set-cookie") {
+                if (!result.setCookie.empty()) result.setCookie += "; ";
+                result.setCookie += value;
+                const size_t semi = value.find(';');
+                const std::string pair = value.substr(0, semi);
+                const size_t equal = pair.find('=');
+                if (equal != std::string::npos) {
+                    result.cookies[pair.substr(0, equal)] = pair.substr(equal + 1);
+                }
+            }
+        }
+    } else {
+        result.transportError = true;
+        result.error = curl_easy_strerror(code);
+    }
+    if (list) curl_slist_free_all(list);
+    curl_easy_cleanup(curl);
+    return result;
+}
+
 }  // namespace
 
 HttpResult HttpClient::request(const std::string& method, const std::string& path,
@@ -229,8 +327,11 @@ HttpResult HttpClient::request(const std::string& method, const std::string& pat
         response = session.Head();
     } else if (verb == "OPTIONS") {
         response = session.Options();
-    } else {
+    } else if (verb == "GET" || verb.empty()) {
         response = session.Get();
+    } else {
+        return performCustomMethod(verb, urlFor(path), body, header, verifySsl,
+                                   followRedirects, caBundlePath(), timeoutFor(timeout));
     }
     return fromResponse(response);
 }
@@ -265,8 +366,29 @@ void HttpClient::requestAsync(const std::string& method, const std::string& path
         session->HeadCallback(then);
     } else if (verb == "OPTIONS") {
         session->OptionsCallback(then);
-    } else {
+    } else if (verb == "GET" || verb.empty()) {
         session->GetCallback(then);
+    } else {
+        // PROPFIND / MKCOL / MOVE / COPY 等：在独立线程里用 libcurl 发送。
+        const std::string url = urlFor(path);
+        const int effectiveTimeout = timeoutFor(timeout);
+        const bool verify = verifySsl;
+        const bool follow = followRedirects;
+        const std::string ca = caBundlePath();
+        const cpr::Header captured = header;
+        std::thread([verb, url, body, captured, verify, follow, ca, effectiveTimeout,
+                     callback]() {
+            HttpResult result = performCustomMethod(verb, url, body, captured, verify, follow,
+                                                    ca, effectiveTimeout);
+            if (result.transportError) {
+                brls::Logger::error("miniapp httpRequest {} {} transport error: {}", verb, url,
+                                    result.error);
+            } else if (!result.ok) {
+                brls::Logger::warning("miniapp httpRequest {} {} status={}", verb, url,
+                                      static_cast<int>(result.status));
+            }
+            callback(result);
+        }).detach();
     }
 }
 

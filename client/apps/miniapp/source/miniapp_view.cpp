@@ -3,7 +3,6 @@
 //
 
 #include "miniapp/miniapp_view.hpp"
-
 #include <borealis/core/application.hpp>
 #include <borealis/core/assets.hpp>
 #include <borealis/core/font.hpp>
@@ -11,6 +10,11 @@
 #include <borealis/core/input.hpp>
 #include <borealis/core/thread.hpp>
 #include <borealis/core/touch/tap_gesture.hpp>
+#include <borealis/extern/glad/glad.h>
+
+// canvasToTempFilePath 需要把读回的帧缓冲写成 PNG。
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 #include <nxkit/http_client.hpp>
 #include <nxkit/paths.hpp>
 #include <nxkit/media/audio_player.hpp>
@@ -1285,6 +1289,7 @@ void applyRenderSnapshot(RenderNode& dst, const RenderNode& src) {
     dst.videoPlaybackRate = src.videoPlaybackRate;
     dst.videoVolume = src.videoVolume;
     dst.videoSubtitle = src.videoSubtitle;
+    dst.videoAudioTrack = src.videoAudioTrack;
 
     dst.bindPlay = src.bindPlay;
     dst.bindPause = src.bindPause;
@@ -1494,6 +1499,7 @@ void MiniappView::rebuildLayout(PageState& page, float width, float height) {
         size.setMember("windowHeight", JsonValue::number(height));
         detail.setMember("size", size);
         page.runtime->dispatchLifecycle("onResize", &detail);
+        page.runtime->dispatchWindowResize(width, height);
     }
 
     // 让首个可交互节点自动获得焦点。
@@ -2418,6 +2424,7 @@ void MiniappView::draw(NVGcontext* vg, float x, float y, float width, float heig
         if (focused->isInteractive()) drawFocusRing(vg, *focused);
     }
     drawOverlays(vg, width, height);
+    flushCanvasExports(width, height);
     const float brightness = static_cast<float>(screenBrightness());
     if (brightness < 0.999f) {
         nvgBeginPath(vg);
@@ -4591,6 +4598,7 @@ void MiniappView::startVideo(RenderNode* node, bool forceLoad) {
     }
     if (node->videoPlaybackRate > 0.0) player.setSpeed(node->videoPlaybackRate);
     if (node->videoVolume >= 0) player.setVolume(node->videoVolume);
+    if (node->videoAudioTrack >= 0) player.setAudioTrack(node->videoAudioTrack);
     player.setLoop(node->videoLoop);
     player.setMute(node->videoMuted);
     player.resume();
@@ -4763,8 +4771,109 @@ bool MiniappView::videoControl(const std::string& id, const std::string& action,
             const std::string subtitle = resolveLocalPath(text, current->dir);
             if (!subtitle.empty()) nxkit::VideoView::instance().addSubtitle(subtitle);
         }
+    } else if (action == "setAudioTrack") {
+        node->videoAudioTrack = static_cast<int>(value);
+        if (activeVideoPath == node->path) {
+            nxkit::VideoView::instance().setAudioTrack(node->videoAudioTrack);
+        }
     }
     return true;
+}
+
+JsonValue MiniappView::videoTracks(const std::string& id) {
+    std::vector<JsonValue> items;
+    for (const auto& track : nxkit::VideoView::instance().audioTracks()) {
+        JsonValue item = JsonValue::object();
+        item.setMember("id", JsonValue::number(track.id));
+        item.setMember("lang", JsonValue::string(track.lang));
+        item.setMember("title", JsonValue::string(track.title));
+        item.setMember("selected", JsonValue::boolean(track.selected));
+        items.push_back(std::move(item));
+    }
+    (void)id;
+    return JsonValue::array(std::move(items));
+}
+
+void MiniappView::exportCanvas(const std::string& canvasId, int destWidth, int destHeight,
+                               std::function<void(bool, const std::string&)> done) {
+    postUi([this, canvasId, destWidth, destHeight, done = std::move(done)]() {
+        if (canvasExports.size() >= 4) {
+            if (done) done(false, "too many pending exports");
+            return;
+        }
+        CanvasExportRequest request;
+        request.canvasId = canvasId;
+        request.destWidth = destWidth;
+        request.destHeight = destHeight;
+        request.done = std::move(done);
+        canvasExports.push_back(std::move(request));
+        invalidate();
+    });
+}
+
+void MiniappView::flushCanvasExports(float width, float height) {
+    if (canvasExports.empty() || !current || !current->root) return;
+    CanvasExportRequest request = std::move(canvasExports.front());
+    canvasExports.erase(canvasExports.begin());
+    RenderNode* node = findNodeById(*current->root, request.canvasId);
+    if (!node || node->tag != "canvas") {
+        if (request.done) request.done(false, "canvas not found");
+        return;
+    }
+    const float left = std::max(0.0f, node->absLeft);
+    const float top = std::max(0.0f, node->absTop);
+    const float right = std::min(width, node->absLeft + node->absWidth);
+    const float bottom = std::min(height, node->absTop + node->absHeight);
+    const int readWidth = static_cast<int>(right - left);
+    const int readHeight = static_cast<int>(bottom - top);
+    if (readWidth <= 0 || readHeight <= 0) {
+        if (request.done) request.done(false, "canvas is not visible");
+        return;
+    }
+    // 画布已经画到当前帧缓冲上，直接按屏幕矩形读回；OpenGL 原点在左下角。
+    const int readX = static_cast<int>(left);
+    const int readY = static_cast<int>(height - bottom);
+    std::vector<unsigned char> pixels(static_cast<size_t>(readWidth) * readHeight * 4);
+    glFinish();
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(readX, readY, readWidth, readHeight, GL_RGBA, GL_UNSIGNED_BYTE,
+                 pixels.data());
+
+    int outWidth = request.destWidth > 0 ? request.destWidth : readWidth;
+    int outHeight = request.destHeight > 0 ? request.destHeight : readHeight;
+    outWidth = std::max(1, std::min(outWidth, 4096));
+    outHeight = std::max(1, std::min(outHeight, 4096));
+    std::vector<unsigned char> rgba(static_cast<size_t>(outWidth) * outHeight * 4);
+    for (int y = 0; y < outHeight; ++y) {
+        // 读回的数据上下颠倒，这里顺手翻转并做最近邻缩放。
+        const int srcY = readHeight - 1 - (y * readHeight / outHeight);
+        for (int x = 0; x < outWidth; ++x) {
+            const int srcX = x * readWidth / outWidth;
+            const size_t src = (static_cast<size_t>(srcY) * readWidth + srcX) * 4;
+            const size_t dst = (static_cast<size_t>(y) * outWidth + x) * 4;
+            rgba[dst] = pixels[src];
+            rgba[dst + 1] = pixels[src + 1];
+            rgba[dst + 2] = pixels[src + 2];
+            rgba[dst + 3] = pixels[src + 3];
+        }
+    }
+    std::string dir = cacheDir();
+    if (dir.empty()) {
+        if (request.done) request.done(false, "no cache dir");
+        return;
+    }
+    const std::string path =
+        dir + "/canvas_" +
+        std::to_string(static_cast<unsigned long long>(
+            std::hash<std::string>{}(request.canvasId +
+                                     std::to_string(steadyMilliseconds())))) +
+        ".png";
+    const int written =
+        stbi_write_png(path.c_str(), outWidth, outHeight, 4, rgba.data(), outWidth * 4);
+    if (request.done) {
+        if (written) request.done(true, path);
+        else request.done(false, "cannot write png");
+    }
 }
 
 nxkit::AudioPlayer* MiniappView::ensureAudioPlayer() {
@@ -5527,12 +5636,23 @@ void MiniappView::tick(double now) {
     }
     refreshHostStateCache();
     // 定时器/网络轮询挪到逻辑线程：每帧最多排一个任务，脚本慢时自然降频而不是堆积。
-    if (current->runtime && !logicPumpPending.exchange(true)) {
-        auto runtime = current->runtime;
-        postLogic([this, runtime, now]() {
-            runtime->pumpTimers(now);
+    // 已打开的其它页面也要继续驱动，否则切换到新页面后下载/上传的定时器会停摆。
+    if (!logicPumpPending.exchange(true)) {
+        std::vector<std::shared_ptr<JsRuntime>> runtimes;
+        runtimes.reserve(pages.size());
+        for (auto& pagePtr : pages) {
+            if (pagePtr && pagePtr->runtime) runtimes.push_back(pagePtr->runtime);
+        }
+        if (runtimes.empty()) {
             logicPumpPending.store(false);
-        });
+        } else {
+            postLogic([this, runtimes, now]() {
+                for (auto& runtime : runtimes) {
+                    if (runtime) runtime->pumpTimers(now);
+                }
+                logicPumpPending.store(false);
+            });
+        }
     }
     pumpLongPress(now);
 
@@ -6449,6 +6569,15 @@ JsonValue MiniappView::pageStack() {
 std::string MiniappView::userDataDir() {
     std::lock_guard<std::mutex> lock(hostStateMutex);
     return userDataDirPath;
+}
+
+std::string MiniappView::externalRoot() {
+#ifdef __SWITCH__
+    return "/";
+#else
+    const char* home = std::getenv("HOME");
+    return home && *home ? std::string(home) : std::string("/");
+#endif
 }
 
 void MiniappView::showActionSheet(const std::string& title,
