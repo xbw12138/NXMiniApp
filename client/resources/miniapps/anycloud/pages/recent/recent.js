@@ -120,6 +120,15 @@ Page({
     this.reload();
   },
 
+  // 子标签和顶部栏目一致：焦点移上去就切换，不用再按 A
+  onSectionFocus(e) {
+    var ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    var section = ds.section || '';
+    if (!section || section === this.data.section) return;
+    this.setData({ section: section });
+    this.reload();
+  },
+
   openEntry(entry) {
     var app = getApp();
     var source = app.sourceById(entry.sourceId);

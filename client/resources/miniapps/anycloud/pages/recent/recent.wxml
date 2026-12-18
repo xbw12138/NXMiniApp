@@ -17,13 +17,13 @@
 
   <!-- 最近：视频 / 专辑 / 书架 三个副分类 -->
   <view class="subbar" wx:if="{{mode === 'recent'}}">
-    <view class="subtab {{section === 'video' ? 'subtab-on' : ''}}" data-section="video" bindtap="switchSection">
+    <view class="subtab {{section === 'video' ? 'subtab-on' : ''}}" data-section="video" bindtap="switchSection" bindfocus="onSectionFocus">
       <text class="subtab-text {{section === 'video' ? 'subtab-on-text' : ''}}">视频</text>
     </view>
-    <view class="subtab {{section === 'album' ? 'subtab-on' : ''}}" data-section="album" bindtap="switchSection">
+    <view class="subtab {{section === 'album' ? 'subtab-on' : ''}}" data-section="album" bindtap="switchSection" bindfocus="onSectionFocus">
       <text class="subtab-text {{section === 'album' ? 'subtab-on-text' : ''}}">专辑</text>
     </view>
-    <view class="subtab {{section === 'book' ? 'subtab-on' : ''}}" data-section="book" bindtap="switchSection">
+    <view class="subtab {{section === 'book' ? 'subtab-on' : ''}}" data-section="book" bindtap="switchSection" bindfocus="onSectionFocus">
       <text class="subtab-text {{section === 'book' ? 'subtab-on-text' : ''}}">书架</text>
     </view>
   </view>
