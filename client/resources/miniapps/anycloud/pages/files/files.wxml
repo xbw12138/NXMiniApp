@@ -1,7 +1,7 @@
 <view class="page">
   <view class="tabbar">
     <view class="tab-item" data-tab="recent" bindfocus="onTabFocus" bindtap="goRecent"><text class="tab-text">最近</text></view>
-    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="files" bindfocus="onTabFocus"><text class="tab-text tab-on-text">全部文件</text></view>
+    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="files" bindfocus="onTabFocus" autofocus="{{true}}"><text class="tab-text tab-on-text">全部文件</text></view>
     <view class="tab-item" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites"><text class="tab-text">收藏</text></view>
     <view class="tab-item" data-tab="transfers" bindfocus="onTabFocus" bindtap="goTransfers"><text class="tab-text">传输</text></view>
     <view class="tab-item" data-tab="settings" bindfocus="onTabFocus" bindtap="goSettings"><text class="tab-text">我的</text></view>
@@ -62,7 +62,7 @@
     <block wx:else>
       <view class="list">
         <view wx:for="{{items}}" wx:key="path"
-              class="row" autofocus="{{index === 0}}"
+              class="row"
               data-index="{{index}}" bindtap="onItem">
           <view class="thumb bdg-{{item.kind}}"><text class="thumb-glyph">{{item.glyph}}</text></view>
           <view class="row-main">

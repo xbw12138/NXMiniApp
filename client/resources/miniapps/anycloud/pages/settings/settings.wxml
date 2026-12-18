@@ -4,7 +4,7 @@
     <view class="tab-item" data-tab="files" bindfocus="onTabFocus" bindtap="goFiles"><text class="tab-text">全部文件</text></view>
     <view class="tab-item" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites"><text class="tab-text">收藏</text></view>
     <view class="tab-item" data-tab="transfers" bindfocus="onTabFocus" bindtap="goTransfers"><text class="tab-text">传输</text></view>
-    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="settings" bindfocus="onTabFocus"><text class="tab-text tab-on-text">我的</text></view>
+    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="settings" bindfocus="onTabFocus" autofocus="{{true}}"><text class="tab-text tab-on-text">我的</text></view>
     <view class="tab-fill"></view>
     <view class="provider" bindtap="onSwitchSource"><text class="provider-text">{{providerText}}</text></view>
   </view>
@@ -27,7 +27,7 @@
       </view>
 
       <view class="tilerow">
-        <view class="tile tile-half" bindtap="onSwitchSource" autofocus="{{true}}">
+        <view class="tile tile-half" bindtap="onSwitchSource">
           <view class="tile-col"><text class="tile-title">切换数据源</text></view>
           <text class="tile-chev">›</text>
         </view>

@@ -6727,6 +6727,10 @@ bool MiniappView::performNavigateBack(int delta) {
     focusPath.clear();
     focusInitialized = false;
     focusNodes.clear();
+    // 返回上一页时也要让页面里的 autofocus 重新生效（栏目页会聚焦当前标签），
+    // 否则焦点会落到第一个可聚焦节点，出现「选中框在最近、标签选中在全部文件」。
+    lastAutoFocusPath.clear();
+    restoreFocusPath.clear();
     return true;
 }
 

@@ -1,10 +1,10 @@
 <view class="page">
   <view class="tabbar">
-    <view class="tab-item {{mode === 'recent' ? 'tab-on' : ''}}" bindtap="onTabSelf" data-tab="recent" bindfocus="onTabFocus">
+    <view class="tab-item {{mode === 'recent' ? 'tab-on' : ''}}" bindtap="onTabSelf" data-tab="recent" bindfocus="onTabFocus" autofocus="{{mode === 'recent'}}">
       <text class="tab-text {{mode === 'recent' ? 'tab-on-text' : ''}}">最近</text>
     </view>
     <view class="tab-item" data-tab="files" bindfocus="onTabFocus" bindtap="goFiles"><text class="tab-text">全部文件</text></view>
-    <view class="tab-item {{mode === 'fav' ? 'tab-on' : ''}}" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites">
+    <view class="tab-item {{mode === 'fav' ? 'tab-on' : ''}}" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites" autofocus="{{mode === 'fav'}}">
       <text class="tab-text {{mode === 'fav' ? 'tab-on-text' : ''}}">收藏</text>
     </view>
     <view class="tab-item" data-tab="transfers" bindfocus="onTabFocus" bindtap="goTransfers"><text class="tab-text">传输</text></view>
