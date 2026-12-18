@@ -18,12 +18,12 @@
   <view class="main">
     <view class="topbar">
       <view class="top-left">
-        <text class="title">{{mode === 'http' ? '网络日志' : '错误日志'}}</text>
+        <text class="title title-big">{{mode === 'http' ? '网络日志' : '错误日志'}}</text>
         <text class="subtitle">{{subtitle}}</text>
       </view>
       <view class="actions">
         <view class="chip" bindtap="reload"><text class="chip-text">刷新</text></view>
-        <view class="chip chip-warn" bindtap="clearAll"><text class="chip-text">清空</text></view>
+        <view class="chip chip-warn" bindtap="clearAll"><text class="chip-text chip-warn-text">清空</text></view>
       </view>
     </view>
 

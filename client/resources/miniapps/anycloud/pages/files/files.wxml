@@ -1,24 +1,19 @@
 <view class="page">
-  <view class="sidebar">
-    <text class="brand">AnyCloud</text>
-    <text class="brand-sub">网盘 · 局域网 · 本地</text>
-    <view class="nav-item" bindtap="goRecent"><text class="nav-text">最近播放</text></view>
-    <view class="nav-item nav-on"><text class="nav-text nav-on-text">文件浏览</text></view>
-    <view class="nav-item" bindtap="goShelf"><text class="nav-text">书架</text></view>
-    <view class="nav-item" bindtap="goTransfers"><text class="nav-text">传输任务</text></view>
-    <view class="nav-item" bindtap="goSettings"><text class="nav-text">设置</text></view>
-    <view class="side-foot">
-      <text class="side-hint">方向键 移动</text>
-      <text class="side-hint">A 打开 / B 上一级</text>
-      <text class="side-hint">⋯ 更多操作</text>
-    </view>
+  <view class="tabbar">
+    <view class="tab-item" bindtap="goRecent"><text class="tab-text">最近</text></view>
+    <view class="tab-item tab-on"><text class="tab-text tab-on-text">文件</text></view>
+    <view class="tab-item" bindtap="goShelf"><text class="tab-text">书架</text></view>
+    <view class="tab-item" bindtap="goTransfers"><text class="tab-text">下载</text></view>
+    <view class="tab-item" bindtap="goSettings"><text class="tab-text">我的</text></view>
+    <view class="tab-fill"></view>
+    <view class="provider"><text class="provider-text">{{sourceName}}</text></view>
   </view>
 
   <view class="main">
     <view class="topbar">
       <view class="top-left">
-        <text class="title">{{sourceName}}</text>
-        <text class="subtitle">{{errMsg ? errMsg : (crumbs + '  ·  ' + subtitle)}}</text>
+        <text class="title">{{crumbs}}</text>
+        <text class="subtitle">{{errMsg ? errMsg : subtitle}}</text>
       </view>
       <view class="actions">
         <view class="chip" bindtap="goUp"><text class="chip-text">上一级</text></view>

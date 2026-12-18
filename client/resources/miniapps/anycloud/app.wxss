@@ -1,98 +1,173 @@
-/* AnyCloud 全局样式：暗色控台风格，左侧固定导航 + 右侧内容区 */
+/* AnyCloud 全局样式：对齐原版 AnyCloud（Switch 原生）的暗色扁平风格。
+ *
+ * 色板直接取自 core/source/app.cpp 的 cloud 主题：
+ *   bg #141519 / surface #1E2025 / surface_alt #282B31 / border 白 10%
+ *   正文 #ECEEF2 / 次要 #8C95A2 / 强调 #3CDCAA
+ * 版面按原版尺寸来：顶部胶囊标签栏高 72、内容左右留白 40、
+ * 列表行 56 图标 + 21 号标题，卡片圆角 18。
+ */
 
 .page {
   width: 1280px;
   height: 720px;
-  flex-direction: row;
-  background-color: #0b0e12;
+  flex-direction: column;
+  background-color: #141519;
 }
 
+/* ---------- 顶部标签栏（原版 AutoTabFrame 的胶囊 tab） ---------- */
+
+.tabbar {
+  flex-direction: row;
+  align-items: center;
+  height: 72px;
+  padding-left: 56px;
+  padding-right: 56px;
+  background-color: #141519;
+  border: 1px solid #2b2e34;
+}
+
+.tab-item {
+  height: 40px;
+  border-radius: 20px;
+  padding-left: 22px;
+  padding-right: 22px;
+  margin-right: 6px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.tab-text {
+  font-size: 17px;
+  color: #8c95a2;
+}
+
+.tab-on {
+  background-color: #3cdcaa;
+}
+
+.tab-on-text {
+  color: #ffffff;
+  font-weight: bold;
+}
+
+.tab-fill {
+  flex: 1;
+}
+
+.provider {
+  height: 34px;
+  border-radius: 17px;
+  padding-left: 16px;
+  padding-right: 16px;
+  background-color: #282b31;
+  align-items: center;
+  justify-content: center;
+}
+
+.provider-text {
+  font-size: 14px;
+  color: #8c95a2;
+}
+
+/* ---------- 子页面顶栏（播放器 / 阅读器 / 登录等） ---------- */
+
+/* 子页面沿用同一套顶栏语言：左侧是标题，右侧是胶囊操作 */
 .sidebar {
-  width: 196px;
-  height: 720px;
-  flex-direction: column;
-  background-color: #0f141a;
-  padding: 22px 14px 18px 14px;
+  flex-direction: row;
+  align-items: center;
+  width: 1280px;
+  height: 64px;
+  padding-left: 40px;
+  padding-right: 40px;
+  background-color: #141519;
+  border: 1px solid #2b2e34;
 }
 
 .brand {
-  font-size: 32px;
+  font-size: 17px;
+  color: #eceef2;
   font-weight: bold;
-  color: #f2f6fa;
 }
 
 .brand-sub {
-  font-size: 17px;
-  color: #64717f;
-  margin-top: 2px;
-  margin-bottom: 18px;
+  font-size: 13px;
+  color: #8c95a2;
+  margin-left: 10px;
 }
 
 .nav-item {
-  height: 52px;
-  border-radius: 12px;
+  height: 32px;
+  border-radius: 16px;
   padding-left: 16px;
   padding-right: 16px;
+  margin-left: 6px;
   flex-direction: row;
   align-items: center;
-  margin-bottom: 6px;
-  background-color: #0f141a;
 }
 
 .nav-on {
-  background-color: #1b2a3c;
+  background-color: #282b31;
 }
 
 .nav-text {
-  font-size: 23px;
-  color: #96a3b2;
+  font-size: 14px;
+  color: #8c95a2;
 }
 
 .nav-on-text {
-  color: #eaf3ff;
+  color: #3cdcaa;
   font-weight: bold;
 }
 
 .side-foot {
   flex: 1;
+  flex-direction: row;
+  align-items: center;
   justify-content: flex-end;
 }
 
 .side-hint {
-  font-size: 16px;
-  color: #4f5b68;
-  line-height: 1.6;
+  font-size: 12px;
+  color: #6e7681;
+  margin-left: 16px;
 }
+
+/* ---------- 内容区 ---------- */
 
 .main {
   flex: 1;
-  height: 720px;
   flex-direction: column;
-  padding: 18px 22px 12px 22px;
+  padding: 16px 40px 10px 40px;
 }
 
 .topbar {
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
   margin-bottom: 12px;
 }
 
 .top-left {
-  flex-direction: column;
   flex: 1;
+  flex-direction: column;
 }
 
+/* 面包屑 / 位置行：原版 16 号次要色 */
 .title {
-  font-size: 30px;
-  font-weight: bold;
-  color: #f4f8fc;
+  font-size: 16px;
+  color: #8c95a2;
 }
 
+/* 副标题：条目数、状态等，13 号次要色 */
 .subtitle {
-  font-size: 17px;
-  color: #7d8a99;
+  font-size: 13px;
+  color: #8c95a2;
   margin-top: 3px;
+}
+
+.title-big {
+  font-size: 22px;
+  color: #eceef2;
 }
 
 .actions {
@@ -100,168 +175,206 @@
   align-items: center;
 }
 
+/* ---------- 胶囊按钮 ---------- */
+
 .chip {
-  padding: 9px 16px 9px 16px;
-  border-radius: 18px;
-  background-color: #1a212a;
+  height: 32px;
+  border-radius: 16px;
+  padding-left: 18px;
+  padding-right: 18px;
   margin-left: 8px;
+  background-color: #282b31;
+  align-items: center;
+  justify-content: center;
 }
 
 .chip-text {
-  font-size: 19px;
-  color: #b7c3d1;
+  font-size: 14px;
+  color: #8c95a2;
 }
 
 .chip-on {
-  background-color: #24405f;
+  background-color: #282b31;
 }
 
 .chip-on-text {
-  color: #d6e9ff;
+  font-size: 14px;
+  color: #3cdcaa;
+  font-weight: bold;
 }
 
 .chip-warn {
-  background-color: #3a2630;
+  background-color: #282b31;
 }
+
+/* 危险操作的文字用暖红，底色保持一致，避免整页花掉 */
+.chip-warn-text {
+  font-size: 14px;
+  color: #f4756b;
+}
+
+/* ---------- 列表 ---------- */
 
 .scroll {
   flex: 1;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .row {
   flex-direction: row;
   align-items: center;
-  padding: 9px 14px 9px 14px;
-  border-radius: 13px;
-  background-color: #131920;
-  margin-bottom: 7px;
+  height: 72px;
+  padding-left: 20px;
+  padding-right: 24px;
+  border-radius: 16px;
+  background-color: #1e2025;
+  margin-bottom: 8px;
 }
 
 .row-main {
   flex: 1;
   flex-direction: column;
-  margin-left: 14px;
+  margin-left: 18px;
   margin-right: 12px;
 }
 
 .row-name {
-  font-size: 23px;
-  color: #e8eff7;
+  font-size: 21px;
+  color: #eceef2;
 }
 
 .row-meta {
-  font-size: 17px;
-  color: #74808e;
-  margin-top: 2px;
+  font-size: 14px;
+  color: #8c95a2;
+  margin-top: 4px;
 }
 
+/* 类型图标盘：56x56 圆角方块，和原版 list 行的 thumb 一致 */
 .badge {
-  width: 74px;
-  height: 42px;
-  border-radius: 10px;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
   align-items: center;
   justify-content: center;
-  background-color: #1e2836;
+  background-color: #282b31;
 }
 
 .badge-dir {
-  background-color: #23324a;
+  background-color: #2a3a36;
 }
 
 .badge-video {
-  background-color: #24384a;
+  background-color: #253234;
 }
 
 .badge-audio {
-  background-color: #2c3348;
+  background-color: #2a2c3a;
 }
 
 .badge-image {
-  background-color: #2a3a33;
+  background-color: #293426;
 }
 
 .badge-pdf {
-  background-color: #3c2b2b;
+  background-color: #3a2a2a;
 }
 
 .badge-text {
-  background-color: #2c2f3b;
+  background-color: #2b2c33;
 }
 
 .badge-text-label {
-  font-size: 18px;
-  color: #cfe0f5;
+  font-size: 15px;
+  color: #b9c2cc;
 }
 
 .row-action {
-  padding: 7px 13px 7px 13px;
-  border-radius: 14px;
-  background-color: #1c2531;
+  min-width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  padding-left: 8px;
+  padding-right: 8px;
+  background-color: #282b31;
+  align-items: center;
+  justify-content: center;
 }
 
 .row-action-text {
-  font-size: 17px;
-  color: #9fb0c2;
+  font-size: 16px;
+  color: #8c95a2;
 }
 
 .dim {
-  color: #74808e;
+  color: #8c95a2;
 }
 
+/* ---------- 空状态 ---------- */
+
 .empty {
-  height: 300px;
+  height: 280px;
   align-items: center;
   justify-content: center;
 }
 
 .empty-title {
-  font-size: 26px;
-  color: #b9c5d3;
+  font-size: 20px;
+  color: #eceef2;
 }
 
 .empty-text {
-  font-size: 18px;
-  color: #6b7785;
+  font-size: 14px;
+  color: #8c95a2;
   margin-top: 8px;
 }
+
+/* ---------- 底部按键提示 ---------- */
 
 .hintbar {
   flex-direction: row;
   align-items: center;
-  margin-top: 4px;
+  height: 34px;
+  margin-top: 2px;
 }
 
 .hint {
-  font-size: 16px;
-  color: #5b6672;
-  margin-right: 22px;
+  font-size: 13px;
+  color: #6e7681;
+  margin-right: 24px;
 }
 
+/* ---------- 面板 / 表单 ---------- */
+
 .panel {
-  background-color: #121820;
-  border-radius: 16px;
-  padding: 14px 16px 14px 16px;
+  background-color: #1e2025;
+  border-radius: 18px;
+  padding: 14px 18px 14px 18px;
   margin-bottom: 10px;
 }
 
 .panel-title {
-  font-size: 20px;
-  color: #8d9aa8;
+  font-size: 14px;
+  color: #8c95a2;
+  margin-bottom: 8px;
+}
+
+.section-label {
+  font-size: 13px;
+  color: #8c95a2;
+  margin-top: 4px;
   margin-bottom: 8px;
 }
 
 .bar {
-  height: 8px;
-  border-radius: 4px;
-  background-color: #1e2836;
-  margin-top: 6px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: #282b31;
+  margin-top: 8px;
 }
 
 .bar-fill {
-  height: 8px;
-  border-radius: 4px;
-  background-color: #3ea0ff;
+  height: 4px;
+  border-radius: 2px;
+  background-color: #3cdcaa;
 }
 
 .form-row {
@@ -271,20 +384,26 @@
 }
 
 .form-label {
-  width: 178px;
-  font-size: 20px;
-  color: #93a0ae;
+  width: 150px;
+  font-size: 15px;
+  color: #8c95a2;
 }
 
 .input {
   flex: 1;
-  height: 56px;
-  background-color: #1a212a;
+  height: 44px;
+  background-color: #282b31;
   border-radius: 12px;
   padding-left: 14px;
   padding-right: 14px;
-  font-size: 21px;
-  color: #e8eff7;
+  font-size: 16px;
+  color: #eceef2;
+}
+
+.hint-inline {
+  font-size: 13px;
+  color: #6e7681;
+  margin-top: 6px;
 }
 
 .section {

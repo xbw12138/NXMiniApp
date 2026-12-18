@@ -21,8 +21,7 @@ Page({
   reload() {
     var app = getApp();
     var sources = app.sources();
-    var mode = this.data.mode;
-    var raw = mode === 'fav' ? app.favorites() : app.recents();
+    var mode = this.data.mode;    var raw = mode === 'fav' ? app.favorites() : app.recents();
     var items = [];
     var watching = [];
     for (var i = 0; i < raw.length; i++) {
@@ -66,10 +65,12 @@ Page({
     }
     // 继续观看最多显示 4 条，避免和下面的完整列表重复太多
     if (watching.length > 4) watching = watching.slice(0, 4);
+    var def = app.sourceById(app.defaultSourceId());
     this.setData({
       items: items,
       watching: watching,
       hasSources: sources.length > 0,
+      providerText: def ? (def.name || app.sourceTypeLabel(def.type)) : '未添加数据源',
       subtitle: (mode === 'fav' ? '收藏 ' : '最近 ') + items.length + ' 条记录'
     });
   },

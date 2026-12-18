@@ -13,14 +13,14 @@
   <view class="main">
     <view class="topbar">
       <view class="top-left">
-        <text class="title">截图浏览</text>
+        <text class="title title-big">截图浏览</text>
         <text class="subtitle">{{preview ? previewName : errMsg || (total + ' 张截图')}}</text>
       </view>
       <view class="actions">
         <block wx:if="{{preview}}">
           <view class="chip" bindtap="stepPreview" data-delta="-1"><text class="chip-text">上一张</text></view>
           <view class="chip" bindtap="stepPreview" data-delta="1"><text class="chip-text">下一张</text></view>
-          <view class="chip chip-warn" bindtap="deletePreview"><text class="chip-text">删除</text></view>
+          <view class="chip chip-warn" bindtap="deletePreview"><text class="chip-text chip-warn-text">删除</text></view>
           <view class="chip chip-on" bindtap="closePreview"><text class="chip-on-text">关闭预览</text></view>
         </block>
       </view>

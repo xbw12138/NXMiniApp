@@ -13,7 +13,7 @@
   <view class="main">
     <view class="topbar">
       <view class="top-left">
-        <text class="title">登录{{typeLabel}}</text>
+        <text class="title title-big">登录{{typeLabel}}</text>
         <text class="subtitle">{{isJellyfin ? '填写服务器地址与账号密码' : '扫码登录，或改用 Cookie 粘贴登录'}}</text>
       </view>
       <view class="actions">

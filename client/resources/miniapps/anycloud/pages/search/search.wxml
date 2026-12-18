@@ -13,7 +13,7 @@
   <view class="main">
     <view class="topbar">
       <view class="top-left">
-        <text class="title">搜索 · {{sourceName}}</text>
+        <text class="title title-big">搜索 · {{sourceName}}</text>
         <text class="subtitle">{{errMsg ? errMsg : (items.length + ' 个结果')}}</text>
       </view>
       <view class="actions">

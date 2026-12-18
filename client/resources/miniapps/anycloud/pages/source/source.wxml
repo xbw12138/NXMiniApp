@@ -13,13 +13,13 @@
   <view class="main">
     <view class="topbar">
       <view class="top-left">
-        <text class="title">{{id ? '编辑数据源' : '新增数据源'}}</text>
+        <text class="title title-big">{{id ? '编辑数据源' : '新增数据源'}}</text>
         <text class="subtitle">{{hint}}</text>
       </view>
       <view class="actions">
         <view class="chip chip-on" bindtap="onTest"><text class="chip-on-text">{{testing ? '连接中…' : '测试连接'}}</text></view>
         <view class="chip" bindtap="onSave"><text class="chip-text">保存</text></view>
-        <view class="chip chip-warn" wx:if="{{id}}" bindtap="onDelete"><text class="chip-text">删除</text></view>
+        <view class="chip chip-warn" wx:if="{{id}}" bindtap="onDelete"><text class="chip-text chip-warn-text">删除</text></view>
       </view>
     </view>
 
