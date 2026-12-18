@@ -103,11 +103,13 @@ Page({
         subtitle: items.length + ' 项（' + dirs + ' 个文件夹）'
       });
     }).catch(function (err) {
+      var msg = (err && err.message) || '读取目录失败';
+      app.recordError('文件', (source.type || '') + ' ' + dir + ' → ' + msg);
       self.setData({
         loading: false,
         items: [],
         subtitle: '读取失败',
-        errMsg: (err && err.message) || '读取目录失败'
+        errMsg: msg
       });
     });
   },

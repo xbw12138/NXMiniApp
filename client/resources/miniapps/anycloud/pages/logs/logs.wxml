@@ -1,10 +1,16 @@
 <view class="page">
   <view class="sidebar">
     <text class="brand">AnyCloud</text>
-    <text class="brand-sub">网络日志</text>
+    <text class="brand-sub">日志</text>
+    <view class="nav-item {{mode === 'http' ? 'nav-on' : ''}}" bindtap="switchMode" data-mode="http">
+      <text class="nav-text {{mode === 'http' ? 'nav-on-text' : ''}}">网络日志</text>
+    </view>
+    <view class="nav-item {{mode === 'err' ? 'nav-on' : ''}}" bindtap="switchMode" data-mode="err">
+      <text class="nav-text {{mode === 'err' ? 'nav-on-text' : ''}}">错误日志</text>
+    </view>
     <view class="nav-item" bindtap="onBack"><text class="nav-text">返回设置</text></view>
     <view class="side-foot">
-      <text class="side-hint">红色 = 网络层失败</text>
+      <text class="side-hint">红色 = 失败</text>
       <text class="side-hint">橙色 = 服务端 4xx/5xx</text>
     </view>
   </view>
@@ -12,7 +18,7 @@
   <view class="main">
     <view class="topbar">
       <view class="top-left">
-        <text class="title">网络日志</text>
+        <text class="title">{{mode === 'http' ? '网络日志' : '错误日志'}}</text>
         <text class="subtitle">{{subtitle}}</text>
       </view>
       <view class="actions">
@@ -23,16 +29,16 @@
 
     <scroll-view class="scroll" scroll-y="{{true}}">
       <view wx:for="{{entries}}" wx:key="index" class="row">
-        <view class="badge log-{{item.level}}"><text class="badge-text-label">{{item.statusText}}</text></view>
+        <view class="badge log-{{item.level}}"><text class="badge-text-label">{{item.badge}}</text></view>
         <view class="row-main">
-          <text class="row-name">{{item.method}}  {{item.url}}</text>
-          <text class="row-meta">{{item.timeText}}{{item.detail ? '  ·  ' + item.detail : ''}}</text>
+          <text class="row-name">{{item.title}}</text>
+          <text class="row-meta">{{item.statusText}} · {{item.timeText}}{{item.detail ? '  ·  ' + item.detail : ''}}</text>
         </view>
       </view>
 
       <view class="empty" wx:if="{{entries.length === 0}}">
-        <text class="empty-title">没有请求记录</text>
-        <text class="empty-text">浏览一次目录或播放一个视频后这里就会有记录</text>
+        <text class="empty-title">{{mode === 'http' ? '没有请求记录' : '没有错误记录'}}</text>
+        <text class="empty-text">{{mode === 'http' ? '浏览一次目录或播放一个视频后这里就会有记录' : '出错时这里会自动记一条，方便对照网络日志'}}</text>
       </view>
     </scroll-view>
 

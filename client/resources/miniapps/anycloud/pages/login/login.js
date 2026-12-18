@@ -101,9 +101,11 @@ Page({
       }
       self.startPoll();
     }).catch(function (err) {
+      var msg = (err && err.message) || '获取二维码失败';
+      getApp().recordError('登录', self.data.typeLabel + ' → ' + msg);
       self.setData({
         qrState: 'error',
-        qrStatus: (err && err.message) || '获取二维码失败'
+        qrStatus: msg
       });
     });
   },
@@ -195,10 +197,12 @@ Page({
       return;
     }
     task.catch(function (err) {
+      var msg = (err && err.message) || '登录失败';
+      getApp().recordError('登录', type + ' → ' + msg);
       self._finished = false;
       self.setData({
         qrState: 'error',
-        qrStatus: (err && err.message) || '登录失败'
+        qrStatus: msg
       });
     });
   },

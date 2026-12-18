@@ -82,6 +82,7 @@ Page({
         statusText: subtitle ? '已加载外挂字幕' : ''
       });
     }).catch(function (err) {
+      app.recordError('播放', path + ' → ' + ((err && err.message) || '无法获取播放地址'));
       self.setData({
         loading: false,
         errMsg: (err && err.message) || '无法获取播放地址'
@@ -175,6 +176,7 @@ Page({
     try {
       detail = (e && e.detail && (e.detail.errMsg || e.detail.error || e.detail.message)) || '';
     } catch (err) { detail = ''; }
+    getApp().recordError('播放器', this.data.name + ' → ' + (detail || '解码或链接异常'));
     this.setData({
       playing: false,
       statusText: '',

@@ -552,6 +552,31 @@ App({
     this.write('ac.httpLog', []);
   },
 
+  // ==================== 错误日志 ====================
+  //
+  // 网络日志记的是「发了什么、回来了什么」，错误日志记的是「哪一步失败了」，
+  // 排查时先看错误日志定位模块，再翻网络日志看具体请求。
+
+  errorLog() {
+    var list = this.read('ac.errors', []);
+    return this.isArray(list) ? list : [];
+  },
+
+  recordError(scope, message) {
+    var list = this.errorLog();
+    list.unshift({
+      scope: scope || '其他',
+      message: String(message || '未知错误'),
+      at: Date.now()
+    });
+    if (list.length > 80) list = list.slice(0, 80);
+    this.write('ac.errors', list);
+  },
+
+  clearErrorLog() {
+    this.write('ac.errors', []);
+  },
+
   byteLength(data) {
     if (!data) return 0;
     if (typeof data === 'string') return data.length;
@@ -591,6 +616,7 @@ App({
               at: started, ms: Date.now() - started, method: method,
               url: opts.url, status: 0, error: msg
             });
+            self.recordError('网络', method + ' ' + opts.url + ' → ' + msg);
           }
           reject(new Error(msg));
         }
