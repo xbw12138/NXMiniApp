@@ -134,7 +134,7 @@
 
     <view class="hintbar">
       <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">编辑数据源</text></view>
-      <view class="hint"><view class="key"><text class="key-text">⋯</text></view><text class="hint-text">设为默认</text></view><view class="hint"><text class="hint-text">删除</text></view>
+      <view class="hint"><view class="key"><text class="key-text">⋯</text></view><text class="hint-text">设为默认 · 删除</text></view>
     </view>
   </view>
 </view>
