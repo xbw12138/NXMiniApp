@@ -53,6 +53,7 @@ Page({
   onShow() {
     // 从设置页改完数据源（或刚扫码登录）回来时，源可能已经变了
     this._switching = false;
+    this._shownAt = Date.now();
     this.renderSources();
     var app = getApp();
     var defId = app.defaultSourceId();
@@ -472,19 +473,15 @@ Page({
     wx.switchTab({ url: '/pages/recent/recent' });
   },
 
-  // 焦点移到标签上就切页
+  // 焦点移到标签上就切页：和原版标签栏一致，不用再按一次 A
   onTabFocus(e) {
     var ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
     var tab = ds.tab || '';
     if (!tab || this._switching || tab === 'files') return;
-    var url = tab === 'recent' ? '/pages/recent/recent'
-      : (tab === 'fav' ? '/pages/recent/recent'
-        : (tab === 'transfers' ? '/pages/transfers/transfers'
-          : (tab === 'settings' ? '/pages/settings/settings' : '')));
-    if (!url) return;
-    if (tab === 'fav') getApp().write('ac.pendingMode', 'fav');
+    // 页面刚加载时的初始焦点不算用户操作，避免来回抖
+    if (this._shownAt && Date.now() - this._shownAt < 300) return;
     this._switching = true;
-    wx.switchTab({ url: url });
+    getApp().openTab(tab);
   },
 
   retry() {

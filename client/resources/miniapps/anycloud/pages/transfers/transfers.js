@@ -34,6 +34,7 @@ Page({
 
   onShow() {
     this._switching = false;
+    this._shownAt = Date.now();
     this.refresh();
     this.pump();
   },
@@ -288,14 +289,9 @@ Page({
     var ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
     var tab = ds.tab || '';
     if (!tab || this._switching || tab === 'transfers') return;
-    var url = tab === 'recent' ? '/pages/recent/recent'
-      : (tab === 'fav' ? '/pages/recent/recent'
-        : (tab === 'files' ? '/pages/files/files'
-          : (tab === 'settings' ? '/pages/settings/settings' : '')));
-    if (!url) return;
-    if (tab === 'fav') getApp().write('ac.pendingMode', 'fav');
+    if (this._shownAt && Date.now() - this._shownAt < 300) return;
     this._switching = true;
-    wx.switchTab({ url: url });
+    getApp().openTab(tab);
   },
   goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); }
 });

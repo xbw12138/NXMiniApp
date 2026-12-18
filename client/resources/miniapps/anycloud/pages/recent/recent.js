@@ -20,10 +20,11 @@ Page({
   onShow() {
     var app = getApp();
     this._switching = false;
+    this._shownAt = Date.now();
     var pending = app.read('ac.pendingMode', '');
     if (pending) {
       app.write('ac.pendingMode', '');
-      this.setData({ mode: pending });
+      this.setData({ mode: pending === 'fav' ? 'fav' : 'recent' });
     }
     this.reload();
   },
@@ -170,11 +171,12 @@ Page({
     this.reload();
   },
 
-  // L / R 切栏目（收藏也算最近栏目）
+  // L / R 切栏目（收藏也算一个栏目）
   onKeyDown(e) {
     var key = (e && e.key) || '';
     if (key === 'lb' || key === 'rb') {
-      return getApp().switchTabBy('recent', key === 'rb' ? 1 : -1);
+      var cur = this.data.mode === 'fav' ? 'fav' : 'recent';
+      return getApp().switchTabBy(cur, key === 'rb' ? 1 : -1);
     }
     return false;
   },
@@ -225,18 +227,17 @@ Page({
   onTabFocus(e) {
     var ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
     var tab = ds.tab || '';
-    if (!tab || this._switching) return;
-    if (tab === 'recent') return;
-    if (tab === 'fav') {
-      this.setData({ mode: 'fav' });
+    var cur = this.data.mode === 'fav' ? 'fav' : 'recent';
+    if (!tab || this._switching || tab === cur) return;
+    // 页面刚加载时的初始焦点不算用户操作
+    if (this._shownAt && Date.now() - this._shownAt < 300) return;
+    this._switching = true;
+    if (tab === 'recent') {
+      this.setData({ mode: 'recent' });
+      this._switching = false;
       this.reload();
       return;
     }
-    var url = tab === 'files' ? '/pages/files/files'
-      : (tab === 'transfers' ? '/pages/transfers/transfers'
-        : (tab === 'settings' ? '/pages/settings/settings' : ''));
-    if (!url) return;
-    this._switching = true;
-    wx.switchTab({ url: url });
+    getApp().openTab(tab);
   }
 });

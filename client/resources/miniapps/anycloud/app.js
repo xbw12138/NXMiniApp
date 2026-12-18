@@ -2174,24 +2174,33 @@ App({
 
   // ---------- 顶部栏目切换（L / R 键） ----------
 
-  TAB_ORDER: ['recent', 'files', 'transfers', 'settings'],
+  // 与原版一致：最近 / 全部文件 / 收藏 / 传输 / 我的，收藏是最近页的一种模式
+  TAB_ORDER: ['recent', 'files', 'fav', 'transfers', 'settings'],
 
   tabUrl(tab) {
-    return tab === 'recent' ? '/pages/recent/recent'
-      : (tab === 'files' ? '/pages/files/files'
-        : (tab === 'transfers' ? '/pages/transfers/transfers'
-          : (tab === 'settings' ? '/pages/settings/settings' : '')));
+    return tab === 'fav' ? '/pages/recent/recent'
+      : (tab === 'recent' ? '/pages/recent/recent'
+        : (tab === 'files' ? '/pages/files/files'
+          : (tab === 'transfers' ? '/pages/transfers/transfers'
+            : (tab === 'settings' ? '/pages/settings/settings' : ''))));
+  },
+
+  openTab(tab) {
+    if (!tab) return false;
+    if (tab === 'fav') this.write('ac.pendingMode', 'fav');
+    else if (tab === 'recent') this.write('ac.pendingMode', 'recent');
+    var url = this.tabUrl(tab);
+    if (!url) return false;
+    wx.switchTab({ url: url });
+    return true;
   },
 
   switchTabBy(current, dir) {
     var order = this.TAB_ORDER;
     var index = order.indexOf(current);
-    if (index < 0) return false;
+    if (index < 0) index = 0;
     var next = (index + dir + order.length) % order.length;
-    var url = this.tabUrl(order[next]);
-    if (!url) return false;
-    wx.switchTab({ url: url });
-    return true;
+    return this.openTab(order[next]);
   },
 
   // ---------- id 映射表 ----------

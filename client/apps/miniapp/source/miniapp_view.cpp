@@ -1150,7 +1150,9 @@ bool MiniappView::openPage(const std::string& url, bool push) {
     current->dirty = true;
     layoutWidth = -1.0f;
     layoutHeight = -1.0f;
-    focusPath.clear();
+    const bool keepFocus = preserveFocusOnLoad;
+    preserveFocusOnLoad = false;
+    if (!keepFocus) focusPath.clear();
     focusInitialized = false;
     focusNodes.clear();
     lastAutoFocusPath.clear();
@@ -6791,6 +6793,9 @@ bool MiniappView::performReLaunch(const std::string& url) {
         pages.pop_back();
     }
     current = nullptr;
+    // switchTab 复用 reLaunch：各栏目页顶栏结构一致，保留焦点路径，
+    // 焦点才会停在同一个标签上，而不是跳回第一个标签再触发切页。
+    preserveFocusOnLoad = true;
     return openPage(url, false);
 }
 
