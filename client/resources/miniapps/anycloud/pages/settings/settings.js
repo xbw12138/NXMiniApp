@@ -12,7 +12,8 @@ Page({
     dialogOn: false,
     dialogTitle: '',
     dialogKind: '',
-    dialogRows: []
+    dialogRows: [],
+    dialogTop: 310
   },
 
   onLoad() {
@@ -62,11 +63,15 @@ Page({
     for (var i = 0; i < list.length; i++) {
       if (list[i].checked === undefined) list[i].checked = false;
     }
+    // 原版是从底部升起的整宽面板：按内容估算高度，贴底摆放，最少留到顶栏下方
+    var top = 720 - (105 + list.length * 59);
+    if (top < 120) top = 120;
     this.setData({
       dialogOn: true,
       dialogTitle: title,
       dialogKind: kind,
-      dialogRows: list
+      dialogRows: list,
+      dialogTop: top
     });
   },
 
@@ -95,21 +100,27 @@ Page({
   },
 
   openAddDialog() {
+    var app = getApp();
+    var def = app.sourceById(app.defaultSourceId());
+    var cur = def ? (app.isCloudType(def.type) ? 'cloud' : def.type) : '';
     this.showDialog('添加数据源', 'add', [
-      { label: '云端网盘', value: 'cloud' },
-      { label: 'WebDAV', value: 'webdav' },
-      { label: 'SMB 共享', value: 'smb' },
-      { label: '本地目录', value: 'local' }
+      { label: '云端网盘', value: 'cloud', checked: cur === 'cloud' },
+      { label: 'WebDAV', value: 'webdav', checked: cur === 'webdav' },
+      { label: 'SMB 共享', value: 'smb', checked: cur === 'smb' },
+      { label: '本地目录', value: 'local', checked: cur === 'local' }
     ]);
   },
 
   openCloudDialog() {
+    var app = getApp();
+    var def = app.sourceById(app.defaultSourceId());
+    var cur = def ? def.type : '';
     this.showDialog('选择网盘', 'cloud', [
-      { label: '夸克网盘', value: 'quark' },
-      { label: '阿里云盘', value: 'aliyun' },
-      { label: '115 网盘', value: '115' },
-      { label: '百度网盘', value: 'baidu' },
-      { label: 'Jellyfin', value: 'jellyfin' }
+      { label: '夸克网盘', value: 'quark', checked: cur === 'quark' },
+      { label: '阿里云盘', value: 'aliyun', checked: cur === 'aliyun' },
+      { label: '115 网盘', value: '115', checked: cur === '115' },
+      { label: '百度网盘', value: 'baidu', checked: cur === 'baidu' },
+      { label: 'Jellyfin', value: 'jellyfin', checked: cur === 'jellyfin' }
     ]);
   },
 

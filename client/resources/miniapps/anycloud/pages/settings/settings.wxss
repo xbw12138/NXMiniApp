@@ -38,7 +38,7 @@
   margin-top: 16px;
 }
 
-/* ---------- 底部弹窗（对齐原版：整宽面板 + 标题 + 勾选行） ---------- */
+/* ---------- 底部弹窗（对齐原版：从底部升起的整宽面板） ---------- */
 
 .mask {
   position: absolute;
@@ -51,63 +51,62 @@
 
 .dlg {
   position: absolute;
-  left: 34px;
-  top: 310px;
-  width: 1212px;
+  left: 0;
+  width: 1280px;
   border-radius: 18px;
-  background-color: #ffffff;
-  padding-bottom: 18px;
+  background-color: #f0f2f5;
+  padding-bottom: 20px;
   flex-direction: column;
 }
 
 .dlg-title {
   font-size: 20px;
   color: #1c1e22;
-  padding: 20px 26px 18px 26px;
+  padding: 22px 34px 20px 59px;
 }
 
 .dline {
   height: 1px;
-  background-color: #e4e6ea;
+  margin-left: 34px;
+  margin-right: 34px;
+  background-color: #dfe1e4;
 }
 
 .dlg-body {
   flex-direction: column;
-  padding: 10px 190px 2px 190px;
+  padding: 0 230px 0 246px;
 }
 
 .dlg-row {
-  height: 52px;
-  border-radius: 12px;
-  padding-left: 16px;
-  padding-right: 16px;
+  height: 59px;
+  border-radius: 10px;
+  padding-left: 14px;
+  padding-right: 10px;
   flex-direction: row;
   align-items: center;
 }
 
 .dlg-label {
   flex: 1;
-  font-size: 17px;
+  font-size: 18px;
   color: #1c1e22;
 }
 
 .dlg-check {
-  width: 22px;
-  height: 22px;
-  border-radius: 11px;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
   background-color: #14be8c;
   align-items: center;
   justify-content: center;
 }
 
 .dlg-check-text {
-  font-size: 13px;
+  font-size: 14px;
   color: #ffffff;
 }
 
 .dline-row {
   height: 1px;
-  margin-left: 16px;
-  margin-right: 16px;
-  background-color: #edeff2;
+  background-color: #dfe1e4;
 }

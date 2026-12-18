@@ -77,7 +77,7 @@
 
   <!-- 切换数据源 / 添加数据源：原版是底部大面板 + 勾选列表 -->
   <view class="mask" wx:if="{{dialogOn}}">
-    <view class="dlg">
+    <view class="dlg" style="top: {{dialogTop}}px;">
       <text class="dlg-title">{{dialogTitle}}</text>
       <view class="dline"></view>
       <view class="dlg-body">
