@@ -345,6 +345,11 @@ Page({
     });
   },
   goShelf() { wx.navigateTo({ url: '/pages/shelf/shelf' }); },
+  goFavorites() {
+    // 收藏是「最近」页的一个视图，用一次性标记把模式带过去
+    getApp().write('ac.pendingMode', 'fav');
+    wx.switchTab({ url: '/pages/recent/recent' });
+  },
 
   retry() {
     this.load(this.data.path);

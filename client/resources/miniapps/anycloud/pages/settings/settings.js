@@ -211,5 +211,9 @@ Page({
 
   goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },
   goFiles() { wx.switchTab({ url: '/pages/files/files' }); },
-  goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); }
+  goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); },
+  goFavorites() {
+    getApp().write('ac.pendingMode', 'fav');
+    wx.switchTab({ url: '/pages/recent/recent' });
+  }
 });

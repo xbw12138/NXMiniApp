@@ -15,6 +15,12 @@ Page({
   },
 
   onShow() {
+    var app = getApp();
+    var pending = app.read('ac.pendingMode', '');
+    if (pending) {
+      app.write('ac.pendingMode', '');
+      this.setData({ mode: pending });
+    }
     this.reload();
   },
 
@@ -152,6 +158,10 @@ Page({
 
   goFiles() { wx.switchTab({ url: '/pages/files/files' }); },
   goShelf() { wx.navigateTo({ url: '/pages/shelf/shelf' }); },
+  goFavorites() {
+    this.setData({ mode: 'fav' });
+    this.reload();
+  },
   goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); },
   goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); }
 });

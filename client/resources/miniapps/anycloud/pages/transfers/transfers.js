@@ -166,5 +166,9 @@ Page({
 
   goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },
   goFiles() { wx.switchTab({ url: '/pages/files/files' }); },
+  goFavorites() {
+    getApp().write('ac.pendingMode', 'fav');
+    wx.switchTab({ url: '/pages/recent/recent' });
+  },
   goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); }
 });

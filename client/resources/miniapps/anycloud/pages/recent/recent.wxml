@@ -2,7 +2,7 @@
   <view class="tabbar">
     <view class="tab-item tab-on"><text class="tab-text tab-on-text">最近</text></view>
     <view class="tab-item" bindtap="goFiles"><text class="tab-text">文件</text></view>
-    <view class="tab-item" bindtap="goShelf"><text class="tab-text">书架</text></view>
+    <view class="tab-item" bindtap="goFavorites"><text class="tab-text">收藏</text></view>
     <view class="tab-item" bindtap="goTransfers"><text class="tab-text">下载</text></view>
     <view class="tab-item" bindtap="goSettings"><text class="tab-text">我的</text></view>
     <view class="tab-fill"></view>
@@ -22,6 +22,7 @@
         <view class="chip {{mode === 'fav' ? 'chip-on' : ''}}" data-mode="fav" bindtap="switchMode">
           <text class="chip-text {{mode === 'fav' ? 'chip-on-text' : ''}}">收藏</text>
         </view>
+        <view class="chip" bindtap="goShelf"><text class="chip-text">书架</text></view>
         <view class="chip chip-warn" bindtap="clearList"><text class="chip-text chip-warn-text">清空</text></view>
       </view>
     </view>
