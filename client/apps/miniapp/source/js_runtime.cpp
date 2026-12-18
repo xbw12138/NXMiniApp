@@ -3213,6 +3213,16 @@ struct RuntimeBridge {
             }
         }
         const std::string alertText = stringArg(ctx, alertValue);
+        // 非标准扩展：selected 指定预选项（原版下拉框会打勾），-1 表示不预选
+        int32_t selectedIndex = -1;
+        JSValue selectedValue = JS_GetPropertyStr(ctx, argv[0], "selected");
+        if (!JS_IsUndefined(selectedValue) && !JS_IsNull(selectedValue)) {
+            double selectedNumber = 0;
+            if (JS_ToFloat64(ctx, &selectedNumber, selectedValue) == 0) {
+                selectedIndex = static_cast<int32_t>(selectedNumber);
+            }
+        }
+        JS_FreeValue(ctx, selectedValue);
         JSValue successDup = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success)
                                                          : JS_UNDEFINED;
         JSValue failDup = JS_IsFunction(ctx, fail) ? JS_DupValue(ctx, fail) : JS_UNDEFINED;
@@ -3221,7 +3231,7 @@ struct RuntimeBridge {
         std::weak_ptr<bool> weak = runtime->alive;
         std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
         runtime->host->showActionSheet(
-            alertText, items,
+            alertText, items, selectedIndex,
             [runtime, weak, rtWeak, successDup, failDup, completeDup](int index) {
                 auto rt = rtWeak.lock();
                 if (!rt) return;

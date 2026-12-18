@@ -128,6 +128,7 @@ public:
     std::string userDataDir() override;
     void showActionSheet(const std::string& title,
                          const std::vector<std::string>& items,
+                         int selected,
                          std::function<void(int)> done) override;
     void queryNodes(const std::string& selector, bool all,
                     std::function<void(const JsonValue&)> done) override;

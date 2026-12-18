@@ -117,7 +117,7 @@ Dropdown::Dropdown(std::string title, std::vector<std::string> values, ValueSele
         cell->setHeight(Application::getStyle()["brls/dropdown/listItemHeight"]);
         cell->title->setFontSize(Application::getStyle()["brls/dropdown/listItemTextSize"]);
         return cell; });
-    recycler->setDefaultCellFocus(IndexPath(0, selected));
+    recycler->setDefaultCellFocus(IndexPath(0, selected < 0 ? 0 : selected));
     recycler->setDataSource(this);
 
     Style style = Application::getStyle();

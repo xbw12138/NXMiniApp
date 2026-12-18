@@ -3,14 +3,18 @@
 //
 
 #include "miniapp/miniapp_view.hpp"
+#include <borealis/core/activity.hpp>
 #include <borealis/core/application.hpp>
 #include <borealis/core/assets.hpp>
 #include <borealis/core/font.hpp>
 #include <borealis/core/ime.hpp>
 #include <borealis/core/input.hpp>
+#include <borealis/core/platform.hpp>
 #include <borealis/core/thread.hpp>
 #include <borealis/core/touch/tap_gesture.hpp>
 #include <borealis/extern/glad/glad.h>
+#include <borealis/views/dialog.hpp>
+#include <borealis/views/dropdown.hpp>
 
 // canvasToTempFilePath 需要把读回的帧缓冲写成 PNG。
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -6325,16 +6329,97 @@ void MiniappView::hideLoading() {
     postUi([this]() { loadingVisible = false; });
 }
 
+namespace {
+
+// 小程序容器本身是暗色主题，而原版 AnyCloud 的弹窗是亮色（brls/background = 235），
+// 所以弹窗期间临时切到亮色，关闭时恢复。
+void useLightTheme() {
+    brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::LIGHT);
+}
+
+void restoreDarkTheme() {
+    brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::DARK);
+}
+
+// wx.showActionSheet → brls::Dropdown（原版 AnyCloud 用的就是它）
+class MiniappDropdown : public brls::Dropdown {
+  public:
+    MiniappDropdown(std::string title, std::vector<std::string> values, int selected,
+                    std::function<void(int)> done)
+        : brls::Dropdown(std::move(title), std::move(values),
+                         [this](int index) { this->deliver(index); },
+                         selected, [](int) {}),
+          done(std::move(done)) {
+    }
+
+    // 选中后 didSelectRowAt 已经回调过；按 B 取消时只走 hide，要在这里补 -1。
+    void hide(std::function<void(void)> cb, bool animated, float duration) override {
+        if (!delivered) deliver(-1);
+        brls::Dropdown::hide(cb, animated, duration);
+    }
+
+  private:
+    void deliver(int index) {
+        if (delivered) return;
+        delivered = true;
+        restoreDarkTheme();
+        if (done) done(index);
+    }
+
+    std::function<void(int)> done;
+    bool delivered = false;
+};
+
+// wx.showModal → brls::Dialog
+class MiniappDialog : public brls::Dialog {
+  public:
+    MiniappDialog(const std::string& text, std::function<void(bool)> done)
+        : brls::Dialog(text), done(std::move(done)) {
+    }
+
+    void hide(std::function<void(void)> cb, bool animated, float duration) override {
+        if (!delivered) deliver(false);
+        brls::Dialog::hide(cb, animated, duration);
+    }
+
+    void deliver(bool confirm) {
+        if (delivered) return;
+        delivered = true;
+        restoreDarkTheme();
+        if (done) done(confirm);
+    }
+
+  private:
+    std::function<void(bool)> done;
+    bool delivered = false;
+};
+
+}  // namespace
+
 void MiniappView::showModal(const std::string& title, const std::string& content,
                             bool showCancel, std::function<void(bool)> done) {
     postUi([this, title, content, showCancel, done = std::move(done)]() {
+        // 有活动栈时用 borealis 的 Dialog，和容器其它系统弹窗同源。
+        if (!brls::Application::getActivitiesStack().empty()) {
+            std::string text = content.empty() ? title : content;
+            if (text.empty()) text = "提示";
+            useLightTheme();
+            auto* dialog = new MiniappDialog(text, std::move(done));
+            if (showCancel) {
+                dialog->addButton("取消", [dialog]() { dialog->deliver(false); });
+            }
+            dialog->addButton("确定", [dialog]() { dialog->deliver(true); });
+            dialog->setCancelable(showCancel);
+            dialog->open();
+            return;
+        }
         modal = ModalState{};
         modal.active = true;
         modal.title = title.empty() ? "提示" : title;
         modal.content = content;
         modal.showCancel = showCancel;
         modal.focus = showCancel ? 0 : 1;
-        modal.done = done;
+        modal.done = std::move(done);
     });
 }
 
@@ -7062,14 +7147,25 @@ std::string MiniappView::externalRoot() {
 
 void MiniappView::showActionSheet(const std::string& title,
                                   const std::vector<std::string>& items,
+                                  int selected,
                                   std::function<void(int)> done) {
-    postUi([this, title, items, done = std::move(done)]() {
-        actionSheet = ActionSheetState{};
+    postUi([this, title, items, selected, done = std::move(done)]() mutable {
         if (items.empty()) {
             if (done) done(-1);
-            invalidate();
             return;
         }
+        // 有活动栈时直接用 borealis 的 Dropdown：和原版 AnyCloud 同一个组件，
+        // 尺寸、底色、行高、勾选、焦点全部由库和 style 决定，不再自绘。
+        if (!brls::Application::getActivitiesStack().empty()) {
+            if (selected < 0 || selected >= static_cast<int>(items.size())) selected = -1;
+            useLightTheme();
+            auto* dropdown = new MiniappDropdown(
+                title.empty() ? "请选择" : title, items, selected, std::move(done));
+            brls::Application::pushActivity(new brls::Activity(dropdown));
+            return;
+        }
+        // 兜底：没有活动栈时用自绘浮层
+        actionSheet = ActionSheetState{};
         actionSheet.active = true;
         actionSheet.title = title;
         actionSheet.items = items;

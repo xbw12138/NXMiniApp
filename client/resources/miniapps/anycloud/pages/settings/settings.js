@@ -8,12 +8,7 @@ Page({
     sourceDetail: '先添加云端网盘 / WebDAV / SMB / 本地目录',
     providerText: '未添加数据源',
     stats: '',
-    version: '',
-    dialogOn: false,
-    dialogTitle: '',
-    dialogKind: '',
-    dialogRows: [],
-    dialogTop: 310
+    version: ''
   },
 
   onLoad() {
@@ -56,104 +51,94 @@ Page({
     });
   },
 
-  // ---------- 弹窗：原版是底部大面板 + 勾选列表（不是系统 action sheet） ----------
+  // ---------- 切换 / 添加数据源：直接交给容器调 brls::Dropdown ----------
+  // 容器把 wx.showActionSheet 映射到 borealis 的 Dropdown，
+  // 和原版 AnyCloud 是同一个组件（贴底、行高 60、勾选圆、亮色面板）。
 
-  showDialog(title, kind, rows) {
-    var list = rows || [];
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].checked === undefined) list[i].checked = false;
-    }
-    // 复刻 borealis Dropdown：面板贴底，高 = 头部 65 + 行数×60 + 底部 53
-    var top = 602 - list.length * 60;
-    if (top < 110) top = 110;
-    this.setData({
-      dialogOn: true,
-      dialogTitle: title,
-      dialogKind: kind,
-      dialogRows: list,
-      dialogTop: top
-    });
-  },
-
-  closeDialog() {
-    this.setData({ dialogOn: false, dialogRows: [] });
-  },
-
-  openSourceDialog() {
+  onSwitchSource() {
     var app = getApp();
     var list = app.sources();
     if (!list.length) {
-      this.openAddDialog();
+      this.onAdd();
       return;
     }
     var defId = app.defaultSourceId();
-    var rows = [];
+    var labels = [];
+    var selected = 0;
     for (var i = 0; i < list.length; i++) {
-      rows.push({
-        label: list[i].name || app.sourceTypeLabel(list[i].type),
-        value: list[i].id,
-        checked: list[i].id === defId
-      });
+      labels.push(list[i].name || app.sourceTypeLabel(list[i].type));
+      if (list[i].id === defId) selected = i;
     }
-    rows.push({ label: '＋ 添加数据源', value: '__add', checked: false });
-    this.showDialog('切换数据源', 'source', rows);
-  },
-
-  openAddDialog() {
-    var app = getApp();
-    var def = app.sourceById(app.defaultSourceId());
-    var cur = def ? (app.isCloudType(def.type) ? 'cloud' : def.type) : '';
-    this.showDialog('添加数据源', 'add', [
-      { label: '云端网盘', value: 'cloud', checked: cur === 'cloud' },
-      { label: 'WebDAV', value: 'webdav', checked: cur === 'webdav' },
-      { label: 'SMB 共享', value: 'smb', checked: cur === 'smb' },
-      { label: '本地目录', value: 'local', checked: cur === 'local' }
-    ]);
-  },
-
-  openCloudDialog() {
-    var app = getApp();
-    var def = app.sourceById(app.defaultSourceId());
-    var cur = def ? def.type : '';
-    this.showDialog('选择网盘', 'cloud', [
-      { label: '夸克网盘', value: 'quark', checked: cur === 'quark' },
-      { label: '阿里云盘', value: 'aliyun', checked: cur === 'aliyun' },
-      { label: '115 网盘', value: '115', checked: cur === '115' },
-      { label: '百度网盘', value: 'baidu', checked: cur === 'baidu' },
-      { label: 'Jellyfin', value: 'jellyfin', checked: cur === 'jellyfin' }
-    ]);
-  },
-
-  onDialogPick(e) {
-    var app = getApp();
-    var value = e.currentTarget.dataset.value;
-    var kind = this.data.dialogKind;
-    if (kind === 'source') {
-      if (value === '__add') {
-        this.openAddDialog();
-        return;
+    labels.push('＋ 添加数据源');
+    var self = this;
+    wx.showActionSheet({
+      alertText: '切换数据源',
+      itemList: labels,
+      selected: selected,
+      success: function (res) {
+        if (res.tapIndex === list.length) {
+          self.onAdd();
+          return;
+        }
+        var src = app.sourceById(list[res.tapIndex].id);
+        if (!src) return;
+        app.setDefaultSource(src.id);
+        app.toast('已切换到 ' + (src.name || app.sourceTypeLabel(src.type)));
+        self.reload();
       }
-      var src = app.sourceById(value);
-      if (!src) return;
-      app.setDefaultSource(value);
-      app.toast('已切换到 ' + (src.name || app.sourceTypeLabel(src.type)));
-      this.closeDialog();
-      this.reload();
-      return;
-    }
-    if (kind === 'add') {
-      this.closeDialog();
-      if (value === 'cloud') {
-        this.openCloudDialog();
-        return;
+    });
+  },
+
+  onAdd() {
+    var app = getApp();
+    var types = ['cloud', 'webdav', 'smb', 'local'];
+    var labels = ['云端网盘', 'WebDAV', 'SMB 共享', '本地目录'];
+    var def = app.sourceById(app.defaultSourceId());
+    var selected = -1;
+    if (def) {
+      var cur = app.isCloudType(def.type) ? 'cloud' : def.type;
+      for (var i = 0; i < types.length; i++) {
+        if (types[i] === cur) selected = i;
       }
-      wx.navigateTo({ url: '/pages/source/source?type=' + value });
-      return;
     }
-    if (kind === 'cloud') {
-      this.closeDialog();
-      wx.navigateTo({ url: '/pages/login/login?type=' + encodeURIComponent(value) });
+    var self = this;
+    wx.showActionSheet({
+      alertText: '添加数据源',
+      itemList: labels,
+      selected: selected,
+      success: function (res) {
+        var type = types[res.tapIndex];
+        if (!type) return;
+        if (type === 'cloud') {
+          self.pickCloud();
+          return;
+        }
+        wx.navigateTo({ url: '/pages/source/source?type=' + type });
+      }
+    });
+  },
+
+  pickCloud() {
+    var app = getApp();
+    var types = ['quark', 'aliyun', '115', 'baidu', 'jellyfin'];
+    var labels = ['夸克网盘', '阿里云盘', '115 网盘', '百度网盘', 'Jellyfin'];
+    var def = app.sourceById(app.defaultSourceId());
+    var selected = -1;
+    if (def) {
+      for (var i = 0; i < types.length; i++) {
+        if (types[i] === def.type) selected = i;
+      }
     }
+    wx.showActionSheet({
+      alertText: '选择网盘',
+      itemList: labels,
+      selected: selected,
+      success: function (res) {
+        var type = types[res.tapIndex];
+        if (!type) return;
+        wx.navigateTo({ url: '/pages/login/login?type=' + encodeURIComponent(type) });
+      }
+    });
   },
 
   openConfig() { wx.navigateTo({ url: '/pages/config/config' }); },
@@ -161,13 +146,9 @@ Page({
   showFeatures() { wx.navigateTo({ url: '/pages/features/features' }); },
   showControls() { wx.navigateTo({ url: '/pages/guide/guide' }); },
 
-  // L / R 切栏目；弹窗打开时 B 先关弹窗
+  // L / R 切栏目
   onKeyDown(e) {
     var key = (e && e.key) || '';
-    if (key === 'b' && this.data.dialogOn) {
-      this.closeDialog();
-      return true;
-    }
     if (key === 'lb' || key === 'rb') {
       return getApp().switchTabBy('settings', key === 'rb' ? 1 : -1);
     }

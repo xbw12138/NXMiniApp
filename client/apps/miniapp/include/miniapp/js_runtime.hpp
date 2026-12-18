@@ -206,9 +206,11 @@ public:
     /// 小程序持久用户目录（wx.env.USER_DATA_PATH 与文件系统沙盒根）。
     virtual std::string userDataDir() { return {}; }
 
-    /// wx.showActionSheet：items 为选项文本，done 回调返回下标，取消返回 -1。
+    /// wx.showActionSheet：items 为选项文本，selected 为预选下标（-1 表示不预选），
+    /// done 回调返回下标，取消返回 -1。
     virtual void showActionSheet(const std::string& /*title*/,
                                  const std::vector<std::string>& /*items*/,
+                                 int /*selected*/,
                                  std::function<void(int)> done) {
         if (done) done(-1);
     }
