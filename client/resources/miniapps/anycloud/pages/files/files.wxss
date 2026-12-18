@@ -1,75 +1,77 @@
-/* 文件页：网格海报卡 + 列表行两种视图 */
+/* 文件页：网格海报卡 + 列表行两种视图
+ * 网格按原版 1920 布局换算到 1280：4 列、卡宽 299、间距 9、封面高 83。
+ */
 
 .srcbar {
   flex-direction: row;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 7px;
 }
 
 .srcbar-label {
-  font-size: 13px;
+  font-size: 9px;
   color: #8c95a2;
-  margin-right: 8px;
+  margin-right: 5px;
 }
 
 /* ---------- 网格视图（原版 4 列海报墙） ---------- */
 
 .grid-row {
   flex-direction: row;
-  margin-bottom: 14px;
+  margin-bottom: 9px;
 }
 
 .card {
-  width: 288px;
-  margin-right: 14px;
-  border-radius: 18px;
+  width: 299px;
+  margin-right: 9px;
+  border-radius: 12px;
   background-color: #1e2025;
 }
 
 .card-cover {
-  width: 288px;
-  height: 124px;
-  border-radius: 18px;
+  width: 299px;
+  height: 83px;
+  border-radius: 12px;
   align-items: center;
   justify-content: center;
 }
 
 .card-glyph {
-  font-size: 34px;
+  font-size: 23px;
   color: #cfd7de;
 }
 
 .card-text {
-  padding: 12px 16px 14px 16px;
+  padding: 8px 11px 9px 11px;
 }
 
 .card-name {
-  font-size: 18px;
+  font-size: 12px;
   color: #eceef2;
 }
 
 .card-foot {
   flex-direction: row;
   align-items: center;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .card-meta {
   flex: 1;
-  font-size: 12px;
+  font-size: 8px;
   color: #8c95a2;
 }
 
 .card-more {
-  width: 28px;
-  height: 28px;
-  border-radius: 14px;
+  width: 19px;
+  height: 19px;
+  border-radius: 10px;
   background-color: #282b31;
   align-items: center;
   justify-content: center;
 }
 
 .card-more-text {
-  font-size: 14px;
+  font-size: 9px;
   color: #8c95a2;
 }

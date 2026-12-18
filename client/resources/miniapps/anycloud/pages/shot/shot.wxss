@@ -2,30 +2,30 @@
 
 .shot-row {
   flex-direction: row;
-  margin-bottom: 8px;
+  margin-bottom: 9px;
 }
 
 .shot-cell {
-  width: 186px;
-  height: 106px;
-  margin-right: 8px;
-  border-radius: 10px;
+  width: 299px;
+  height: 168px;
+  margin-right: 9px;
+  border-radius: 8px;
   background-color: #1e2025;
   align-items: center;
   justify-content: center;
 }
 
 .shot-thumb {
-  width: 186px;
-  height: 106px;
-  border-radius: 10px;
+  width: 299px;
+  height: 168px;
+  border-radius: 8px;
 }
 
 .stage {
   flex: 1;
   background-color: #0b0c0f;
-  border-radius: 16px;
-  margin-bottom: 8px;
+  border-radius: 12px;
+  margin-bottom: 5px;
   align-items: center;
   justify-content: center;
 }

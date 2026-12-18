@@ -1,18 +1,18 @@
 /* 直播页：列表 + 播放器 */
 
 .chip-tail {
-  margin-left: 10px;
+  margin-left: 7px;
 }
 
 .stage {
   flex: 1;
   background-color: #0b0c0f;
-  border-radius: 16px;
-  margin-bottom: 8px;
+  border-radius: 11px;
+  margin-bottom: 5px;
 }
 
 .player {
   width: 100%;
   height: 100%;
-  border-radius: 16px;
+  border-radius: 11px;
 }
