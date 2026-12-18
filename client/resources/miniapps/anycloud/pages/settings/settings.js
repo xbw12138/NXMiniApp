@@ -29,12 +29,14 @@ Page({
       var detail = '';
       if (s.type === 'webdav') detail = s.url || '';
       else if (s.type === 'smb') detail = (s.server || '') + ' / ' + (s.share || '');
+      else if (app.isCloudType(s.type)) detail = s.nickname ? ('已登录 · ' + s.nickname) : '已登录';
       else detail = app.displayPath(s.root || '/');
       out.push({
         id: s.id,
         name: s.name || s.type,
         type: s.type,
-        typeLabel: s.type === 'webdav' ? 'WebDAV' : (s.type === 'smb' ? 'SMB' : '本地'),
+        cloud: app.isCloudType(s.type),
+        typeLabel: app.sourceTypeLabel(s.type),
         detail: detail,
         isDefault: s.id === defId
       });
@@ -54,20 +56,33 @@ Page({
   },
 
   onPick(e) {
+    var app = getApp();
     var id = e.currentTarget.dataset.id;
+    var src = app.sourceById(id);
+    // 云端数据源没有可编辑的地址表单，统一走登录页重新授权
+    if (src && app.isCloudType(src.type)) {
+      wx.navigateTo({ url: '/pages/login/login?id=' + encodeURIComponent(id) });
+      return;
+    }
     wx.navigateTo({ url: '/pages/source/source?id=' + encodeURIComponent(id) });
   },
 
   onMore(e) {
     var app = getApp();
     var id = e.currentTarget.dataset.id;
+    var src = app.sourceById(id);
+    var isCloud = src && app.isCloudType(src.type);
     var self = this;
     wx.showActionSheet({
       alertText: '数据源操作',
-      itemList: ['编辑', '设为默认', '删除'],
+      itemList: [isCloud ? '重新登录' : '编辑', '设为默认', '删除'],
       success: function (res) {
         if (res.tapIndex === 0) {
-          wx.navigateTo({ url: '/pages/source/source?id=' + encodeURIComponent(id) });
+          if (isCloud) {
+            wx.navigateTo({ url: '/pages/login/login?id=' + encodeURIComponent(id) });
+          } else {
+            wx.navigateTo({ url: '/pages/source/source?id=' + encodeURIComponent(id) });
+          }
         } else if (res.tapIndex === 1) {
           app.setDefaultSource(id);
           app.toast('已设为默认');
@@ -86,6 +101,10 @@ Page({
   addWebdav() { wx.navigateTo({ url: '/pages/source/source?type=webdav' }); },
   addSmb() { wx.navigateTo({ url: '/pages/source/source?type=smb' }); },
   addLocal() { wx.navigateTo({ url: '/pages/source/source?type=local' }); },
+  addCloud(e) {
+    var type = e.currentTarget.dataset.type;
+    wx.navigateTo({ url: '/pages/login/login?type=' + encodeURIComponent(type) });
+  },
 
   toggleDirEdit() {
     this.setData({
@@ -132,7 +151,8 @@ Page({
   about() {
     var app = getApp();
     app.alert('AnyCloud ' + app.globalData.version,
-      'Switch 版小程序：把 WebDAV / SMB / SD 卡统一成一个入口。\n\n' +
+      'Switch 版小程序：把云端网盘、WebDAV / SMB 与 SD 卡统一成一个入口。\n\n' +
+      '· 网盘：夸克 / 阿里云盘 / 115 / 百度扫码登录，Jellyfin 账号登录\n' +
       '· 在线播放：MPV 解码，支持续播、音轨、外挂字幕、倍速\n' +
       '· 传输：分片 Range 下载，支持暂停与断点续传\n' +
       '· 阅读：图片 / 文本 / PDF（按页渲染）\n' +

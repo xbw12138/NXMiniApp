@@ -45,8 +45,14 @@ Page({
   },
 
   onShow() {
-    // 从设置页改完数据源回来时，源可能已经变了
+    // 从设置页改完数据源（或刚扫码登录）回来时，源可能已经变了
     this.renderSources();
+    var app = getApp();
+    var defId = app.defaultSourceId();
+    if (defId && defId !== this.data.sourceId) {
+      var next = app.sourceById(defId);
+      if (next) this.load('/', next);
+    }
   },
 
   renderSources() {
@@ -258,6 +264,11 @@ Page({
           app.toast('已创建');
           done();
         }).catch(failed);
+      } else if (app.isCloudType(source.type)) {
+        app.cloudMkdir(source, this.data.path, value).then(function () {
+          app.toast('已创建');
+          done();
+        }).catch(failed);
       } else {
         app.toast('SMB 共享暂不支持新建目录');
       }
@@ -276,6 +287,11 @@ Page({
       }
     } else if (source.type === 'webdav') {
       app.wdMove(source, from, to, true).then(function () {
+        app.toast('已重命名');
+        done();
+      }).catch(failed);
+    } else if (app.isCloudType(source.type)) {
+      app.cloudRename(source, from, value).then(function () {
         app.toast('已重命名');
         done();
       }).catch(failed);
@@ -300,6 +316,13 @@ Page({
         }
       } else if (source.type === 'webdav') {
         app.wdRemove(source, item.path).then(function () {
+          app.toast('已删除');
+          self.load(self.data.path, source);
+        }).catch(function (err) {
+          app.alert('删除失败', (err && err.message) || '请稍后重试');
+        });
+      } else if (app.isCloudType(source.type)) {
+        app.cloudRemove(source, item.path).then(function () {
           app.toast('已删除');
           self.load(self.data.path, source);
         }).catch(function (err) {

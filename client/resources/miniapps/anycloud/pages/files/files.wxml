@@ -63,7 +63,7 @@
 
       <view class="empty" wx:if="{{items.length === 0 && !loading}}">
         <text class="empty-title">{{errMsg ? '读取失败' : (sources.length === 0 ? '还没有数据源' : '这个目录是空的')}}</text>
-        <text class="empty-text">{{errMsg ? errMsg : (sources.length === 0 ? '到「设置」里添加 WebDAV / SMB / 本地目录' : '按 A 刷新试试')}}</text>
+        <text class="empty-text">{{errMsg ? errMsg : (sources.length === 0 ? '到「设置」里添加云端网盘 / WebDAV / SMB / 本地目录' : '按 A 刷新试试')}}</text>
         <view class="actions" wx:if="{{errMsg}}">
           <view class="chip chip-on" bindtap="retry"><text class="chip-on-text">重试</text></view>
         </view>

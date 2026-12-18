@@ -1,0 +1,82 @@
+/* 登录页：左侧二维码，右侧说明与兜底登录 */
+
+.login-card {
+  flex-direction: row;
+  padding: 16px;
+  border-radius: 18px;
+  background-color: #121820;
+}
+
+.qr-area {
+  width: 400px;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-box {
+  width: 380px;
+  height: 380px;
+  border-radius: 16px;
+  background-color: #ffffff;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.qr-image {
+  width: 320px;
+  height: 320px;
+}
+
+.qr-row {
+  flex-direction: row;
+}
+
+.qr-black {
+  background-color: #0b0e12;
+}
+
+.qr-placeholder {
+  background-color: #182029;
+}
+
+.qr-tip {
+  font-size: 22px;
+  color: #9fb0c2;
+  text-align: center;
+}
+
+.qr-tip-err {
+  color: #ff9c8a;
+  margin-bottom: 14px;
+}
+
+.login-info {
+  flex: 1;
+  flex-direction: column;
+  padding-left: 28px;
+  padding-top: 20px;
+}
+
+.login-title {
+  font-size: 27px;
+  color: #eef4fb;
+  font-weight: bold;
+  margin-bottom: 10px;
+}
+
+.status {
+  font-size: 21px;
+  color: #3ea0ff;
+  margin-bottom: 12px;
+}
+
+.error {
+  font-size: 19px;
+  color: #ff8f7a;
+  margin-top: 10px;
+}
+
+.cookie-input {
+  margin-top: 14px;
+}

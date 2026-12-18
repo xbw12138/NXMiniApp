@@ -1,0 +1,104 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">添加云端数据源</text>
+    <view class="nav-item nav-on"><text class="nav-text nav-on-text">{{typeLabel}} 登录</text></view>
+    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回上一页</text></view>
+    <view class="side-foot">
+      <text class="side-hint">登录凭证只保存在</text>
+      <text class="side-hint">本机小程序缓存里</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">登录{{typeLabel}}</text>
+        <text class="subtitle">{{isJellyfin ? '填写服务器地址与账号密码' : '扫码登录，或改用 Cookie 粘贴登录'}}</text>
+      </view>
+      <view class="actions">
+        <view wx:if="{{!isJellyfin}}" class="chip" bindtap="toggleCookie">
+          <text class="chip-text">{{showCookie ? '收起 Cookie' : 'Cookie 登录'}}</text>
+        </view>
+        <view wx:if="{{!isJellyfin}}" class="chip chip-on" bindtap="onRefresh">
+          <text class="chip-on-text">刷新二维码</text>
+        </view>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" scroll-y="{{true}}">
+      <!-- Jellyfin：地址 + 账号密码 -->
+      <view wx:if="{{isJellyfin}}" class="panel">
+        <view class="form-row">
+          <text class="form-label">服务器地址</text>
+          <input class="input" value="{{url}}" placeholder="http://192.168.1.10:8096"
+                 data-field="url" bindinput="onInput"/>
+        </view>
+        <view class="form-row">
+          <text class="form-label">用户名</text>
+          <input class="input" value="{{user}}" placeholder="Jellyfin 用户名"
+                 data-field="user" bindinput="onInput"/>
+        </view>
+        <view class="form-row">
+          <text class="form-label">密码</text>
+          <input class="input" value="{{pass}}" placeholder="密码可为空" password="{{true}}"
+                 data-field="pass" bindinput="onInput"/>
+        </view>
+        <view class="actions">
+          <view class="chip chip-on" bindtap="loginJellyfin">
+            <text class="chip-on-text">{{busy ? '正在登录…' : '登录'}}</text>
+          </view>
+        </view>
+        <text class="hint">登录后可直接浏览媒体库并播放，视频走直连不转码。</text>
+      </view>
+
+      <!-- 扫码登录 -->
+      <view wx:else class="login-card">
+        <view class="qr-area">
+          <view wx:if="{{qrState === 'ready'}}" class="qr-box">
+            <image wx:if="{{qrImage}}" class="qr-image" src="{{qrImage}}" mode="aspectFit"/>
+            <view wx:else style="width: {{qrSize}}rpx; height: {{qrSize}}rpx;">
+              <view class="qr-row" wx:for="{{qrRows}}" wx:key="index" style="height: {{qrMod}}rpx;">
+                <view class="qr-black" wx:for="{{item}}" wx:for-item="run" wx:key="index"
+                      style="margin-left: {{run.g}}rpx; width: {{run.w}}rpx; height: {{qrMod}}rpx;"></view>
+              </view>
+            </view>
+          </view>
+          <view wx:elif="{{qrState === 'loading'}}" class="qr-box qr-placeholder">
+            <text class="qr-tip">{{qrStatus}}</text>
+          </view>
+          <view wx:else class="qr-box qr-placeholder">
+            <text class="qr-tip qr-tip-err">{{qrStatus}}</text>
+            <view class="chip chip-on" bindtap="onRefresh">
+              <text class="chip-on-text">重新获取</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="login-info">
+          <text class="login-title">用手机 App 扫描左侧二维码</text>
+          <text wx:if="{{qrState === 'ready'}}" class="status">{{qrStatus}}</text>
+          <text class="hint">扫码并在手机上确认后，这里会自动完成登录。</text>
+          <text class="hint">若扫码不可用，可点右上角「Cookie 登录」粘贴网页版 Cookie。</text>
+          <text wx:if="{{errMsg}}" class="error">{{errMsg}}</text>
+
+          <block wx:if="{{showCookie}}">
+            <input class="input cookie-input" value="{{cookieInput}}" placeholder="粘贴 Cookie 后按确认"
+                   bindinput="onCookie" bindconfirm="loginByCookie"/>
+            <view class="actions">
+              <view class="chip chip-on" bindtap="loginByCookie">
+                <text class="chip-on-text">{{busy ? '正在验证…' : '保存并登录'}}</text>
+              </view>
+            </view>
+          </block>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="hintbar">
+      <text class="hint">A 确认</text>
+      <text class="hint">B 返回</text>
+      <text class="hint">方向键 移动焦点</text>
+    </view>
+  </view>
+</view>

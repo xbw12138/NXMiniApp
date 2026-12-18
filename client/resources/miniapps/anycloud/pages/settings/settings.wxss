@@ -4,3 +4,12 @@
   margin-bottom: 7px;
   margin-top: 4px;
 }
+
+.cloud-chips {
+  margin-bottom: 4px;
+}
+
+.chip-cloud {
+  margin-left: 0;
+  margin-right: 8px;
+}

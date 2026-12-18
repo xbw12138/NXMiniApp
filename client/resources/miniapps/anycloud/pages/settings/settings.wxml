@@ -25,6 +25,18 @@
     </view>
 
     <scroll-view class="scroll" scroll-y="{{true}}">
+      <text class="section-label">添加云端网盘</text>
+      <view class="panel">
+        <view class="actions cloud-chips">
+          <view class="chip chip-on chip-cloud" data-type="quark" bindtap="addCloud"><text class="chip-on-text">+ 夸克</text></view>
+          <view class="chip chip-on chip-cloud" data-type="aliyun" bindtap="addCloud"><text class="chip-on-text">+ 阿里云盘</text></view>
+          <view class="chip chip-on chip-cloud" data-type="115" bindtap="addCloud"><text class="chip-on-text">+ 115</text></view>
+          <view class="chip chip-on chip-cloud" data-type="baidu" bindtap="addCloud"><text class="chip-on-text">+ 百度</text></view>
+          <view class="chip chip-on chip-cloud" data-type="jellyfin" bindtap="addCloud"><text class="chip-on-text">+ Jellyfin</text></view>
+        </view>
+        <text class="hint">扫码登录后即可浏览、播放与下载，凭证只存在本机。</text>
+      </view>
+
       <text class="section-label">数据源</text>
       <view wx:for="{{sources}}" wx:key="id" class="row" autofocus="{{index === 0}}"
             data-id="{{item.id}}" bindtap="onPick">

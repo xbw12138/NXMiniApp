@@ -15,11 +15,20 @@
 
 App({
   globalData: {
-    version: '1.0.0',
+    version: '1.1.0',
     // 默认下载目录：SD 卡根下的 AnyCloud（wx.nx.storage 用 / 开头，不带 sdmc:）
     defaultDownloadDir: '/AnyCloud',
     // 分片大小：一次 Range 请求读 1MB，兼顾内存与进度粒度
-    chunkSize: 1024 * 1024
+    chunkSize: 1024 * 1024,
+    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+      '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    // 夸克 CDN 认这个客户端标识，普通浏览器 UA 会被 403
+    streamUa: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+      'quark-cloud-drive/3.14.2 Chrome/112.0.5615.165 Electron/24.1.3.4 ' +
+      'Safari/537.36 Channel/pckk_other_ch',
+    // 百度 PCS 只认 netdisk 客户端标识
+    baiduUa: 'netdisk;P2SP;3.0.0.8;netdisk;11.12.3;ANG-AN00;android-android;10.0;' +
+      'JSbridge4.4.0;jointBridge;1.1.0;'
   },
 
   VIDEO_EXT: ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'ts', 'm2ts', 'webm', 'mpg',
@@ -813,6 +822,7 @@ App({
     if (!source) return Promise.reject(new Error('还没有数据源，请先到「设置」里添加'));
     if (source.type === 'local') return this.localList(source, path);
     if (source.type === 'smb') return this.smbList(source, path);
+    if (this.isCloudType(source.type)) return this.cloudList(source, path);
     return this.wdList(source, path);
   },
 
@@ -831,6 +841,7 @@ App({
       out.push({
         name: it.name,
         path: it.path,
+        id: it.id || '',
         isDir: !!it.isDir,
         size: it.size || 0,
         mtime: it.mtime || 0,
@@ -866,6 +877,7 @@ App({
         return { url: url, headers: {}, headerText: '' };
       });
     }
+    if (this.isCloudType(source.type)) return this.cloudStream(source, path);
     var url = this.wdUrl(source, path);
     var auth = this.wdAuth(source);
     return Promise.resolve({
@@ -884,6 +896,11 @@ App({
     if (source.type === 'smb') {
       return this.ensureSmb(source).then(function (id) {
         return { url: 'smb://' + id + self.normPath(path), headers: '' };
+      });
+    }
+    if (this.isCloudType(source.type)) {
+      return this.cloudStream(source, path).then(function (info) {
+        return { url: info.url, headers: info.headerText || '' };
       });
     }
     return Promise.resolve({
@@ -1294,6 +1311,22 @@ App({
         return '';
       }).catch(function () { return ''; });
     }
+    if (this.isCloudType(source.type)) {
+      // 云端同样列一次父目录，命中后再取一次直链（直链是签名的，能直接用）
+      return this.cloudList(source, dir).then(function (items) {
+        var map = {};
+        for (var i = 0; i < items.length; i++) map[items[i].name.toLowerCase()] = items[i];
+        for (var j = 0; j < variants.length; j++) {
+          var hit = map[(stem + variants[j]).toLowerCase()];
+          if (hit && !hit.isDir) {
+            return self.cloudStream(source, hit.path).then(function (info) {
+              return info.url || '';
+            });
+          }
+        }
+        return '';
+      }).catch(function () { return ''; });
+    }
     // WebDAV：列一次父目录，按文件名匹配字幕，比逐个 PROPFIND 探测快得多
     return this.wdList(source, dir).then(function (items) {
       var map = {};
@@ -1304,5 +1337,1494 @@ App({
       }
       return '';
     }).catch(function () { return ''; });
+  },
+
+  // ==================== 二维码编码 ====================
+  //
+  // byte 模式 / 纠错 L / 版本 1-10 的纯 JS 编码器（参考 qrcode-generator）。
+  // 不用 canvas：容器里的画布坐标换算麻烦，拿一排排 view 拼图案反而更清晰，
+  // 也方便页面直接用 wx:for 渲染。
+
+  qrMatrix(text) {
+    var RS_BLOCKS_L = [
+      [1, 26, 19], [1, 44, 34], [1, 70, 55], [1, 100, 80], [1, 134, 108],
+      [2, 86, 68], [2, 98, 78], [2, 121, 97], [2, 146, 116], [2, 86, 68, 2, 87, 69]
+    ];
+    var ALIGN_POS = [
+      [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34],
+      [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]
+    ];
+    var G15 = 0x0537, G18 = 0x1f25, G15_MASK = 0x5412;
+
+    var EXP = [], LOG = [];
+    (function () {
+      var x = 1;
+      for (var i = 0; i < 255; i++) {
+        EXP[i] = x;
+        LOG[x] = i;
+        x <<= 1;
+        if (x & 0x100) x ^= 0x11d;
+      }
+    })();
+    function gexp(n) { return EXP[n % 255]; }
+    function gmul(a, b) { return (a === 0 || b === 0) ? 0 : EXP[(LOG[a] + LOG[b]) % 255]; }
+
+    function rsGenPoly(deg) {
+      var poly = [1];
+      for (var i = 0; i < deg; i++) {
+        var factor = [1, gexp(i)];
+        var next = [];
+        for (var k = 0; k < poly.length + 1; k++) next[k] = 0;
+        for (var a = 0; a < poly.length; a++) {
+          for (var b = 0; b < 2; b++) next[a + b] ^= gmul(poly[a], factor[b]);
+        }
+        poly = next;
+      }
+      return poly;
+    }
+
+    function rsEncode(data, ecLen) {
+      var gen = rsGenPoly(ecLen);
+      var res = data.slice(0);
+      for (var i = 0; i < ecLen; i++) res.push(0);
+      for (var d = 0; d < data.length; d++) {
+        var coef = res[d];
+        if (coef !== 0) {
+          for (var j = 1; j < gen.length; j++) res[d + j] ^= gmul(gen[j], coef);
+        }
+      }
+      return res.slice(data.length);
+    }
+
+    function BitBuf() { this.buf = []; this.len = 0; }
+    BitBuf.prototype.put = function (num, length) {
+      for (var i = 0; i < length; i++) this.putBit(((num >>> (length - i - 1)) & 1) === 1);
+    };
+    BitBuf.prototype.putBit = function (bit) {
+      if (this.len % 8 === 0) this.buf.push(0);
+      if (bit) this.buf[Math.floor(this.len / 8)] |= (0x80 >>> (this.len % 8));
+      this.len++;
+    };
+
+    function totalDataCount(version) {
+      var rs = RS_BLOCKS_L[version - 1], total = 0;
+      for (var i = 0; i < rs.length; i += 3) total += rs[i] * rs[i + 2];
+      return total;
+    }
+
+    function makeData(version, text) {
+      var totalData = totalDataCount(version);
+      var buffer = new BitBuf();
+      buffer.put(4, 4);
+      buffer.put(text.length, version < 10 ? 8 : 16);
+      for (var i = 0; i < text.length; i++) buffer.put(text.charCodeAt(i) & 0xff, 8);
+      if (buffer.len + 4 <= totalData * 8) buffer.put(0, 4);
+      while (buffer.len % 8 !== 0) buffer.putBit(false);
+      while (buffer.buf.length < totalData) {
+        buffer.put(0xec, 8);
+        if (buffer.buf.length < totalData) buffer.put(0x11, 8);
+      }
+      var rs = RS_BLOCKS_L[version - 1];
+      var dcdata = [], ecdata = [], offset = 0, maxDc = 0, maxEc = 0;
+      for (i = 0; i < rs.length; i += 3) {
+        for (var b = 0; b < rs[i]; b++) {
+          var dcCount = rs[i + 2], ecCount = rs[i + 1] - rs[i + 2];
+          var dc = buffer.buf.slice(offset, offset + dcCount);
+          offset += dcCount;
+          dcdata.push(dc);
+          ecdata.push(rsEncode(dc, ecCount));
+          if (dcCount > maxDc) maxDc = dcCount;
+          if (ecCount > maxEc) maxEc = ecCount;
+        }
+      }
+      var data = [];
+      for (i = 0; i < maxDc; i++) {
+        for (var r = 0; r < dcdata.length; r++) if (i < dcdata[r].length) data.push(dcdata[r][i]);
+      }
+      for (i = 0; i < maxEc; i++) {
+        for (r = 0; r < ecdata.length; r++) if (i < ecdata[r].length) data.push(ecdata[r][i]);
+      }
+      return data;
+    }
+
+    function bchDigit(data) {
+      var digit = 0, d = data >>> 0;
+      while (d !== 0) { digit++; d >>>= 1; }
+      return digit;
+    }
+    function bchTypeInfo(data) {
+      var d = data << 10;
+      while (bchDigit(d) - bchDigit(G15) >= 0) d ^= (G15 << (bchDigit(d) - bchDigit(G15)));
+      return ((data << 10) | d) ^ G15_MASK;
+    }
+    function bchTypeNumber(data) {
+      var d = data << 12;
+      while (bchDigit(d) - bchDigit(G18) >= 0) d ^= (G18 << (bchDigit(d) - bchDigit(G18)));
+      return (data << 12) | d;
+    }
+
+    function maskBit(mask, row, col) {
+      switch (mask) {
+        case 0: return (row + col) % 2 === 0;
+        case 1: return row % 2 === 0;
+        case 2: return col % 3 === 0;
+        case 3: return (row + col) % 3 === 0;
+        case 4: return (Math.floor(row / 2) + Math.floor(col / 3)) % 2 === 0;
+        case 5: return (row * col) % 2 + (row * col) % 3 === 0;
+        case 6: return ((row * col) % 2 + (row * col) % 3) % 2 === 0;
+        default: return ((row + col) % 2 + (row * col) % 3) % 2 === 0;
+      }
+    }
+
+    function buildMatrix(version, data, test, mask) {
+      var n = version * 4 + 17;
+      var modules = [];
+      var r, c, i, j;
+      for (r = 0; r < n; r++) {
+        var rowArr = [];
+        for (c = 0; c < n; c++) rowArr.push(null);
+        modules.push(rowArr);
+      }
+      function probe(r0, c0) {
+        for (var rr = -1; rr <= 7; rr++) {
+          for (var cc = -1; cc <= 7; cc++) {
+            if (r0 + rr < 0 || r0 + rr >= n || c0 + cc < 0 || c0 + cc >= n) continue;
+            modules[r0 + rr][c0 + cc] =
+              (0 <= rr && rr <= 6 && (cc === 0 || cc === 6)) ||
+              (0 <= cc && cc <= 6 && (rr === 0 || rr === 6)) ||
+              (2 <= rr && rr <= 4 && 2 <= cc && cc <= 4);
+          }
+        }
+      }
+      probe(0, 0);
+      probe(n - 7, 0);
+      probe(0, n - 7);
+      var pos = ALIGN_POS[version - 1];
+      for (i = 0; i < pos.length; i++) {
+        for (j = 0; j < pos.length; j++) {
+          var ar = pos[i], ac = pos[j];
+          if (modules[ar][ac] !== null) continue;
+          for (r = -2; r <= 2; r++) {
+            for (c = -2; c <= 2; c++) {
+              modules[ar + r][ac + c] = Math.max(Math.abs(r), Math.abs(c)) !== 1;
+            }
+          }
+        }
+      }
+      for (r = 8; r < n - 8; r++) {
+        if (modules[r][6] === null) modules[r][6] = r % 2 === 0;
+      }
+      for (c = 8; c < n - 8; c++) {
+        if (modules[6][c] === null) modules[6][c] = c % 2 === 0;
+      }
+      var bits = bchTypeInfo((1 << 3) | mask);
+      var mod;
+      for (i = 0; i < 15; i++) {
+        mod = !test && ((bits >> i) & 1) === 1;
+        if (i < 6) modules[i][8] = mod;
+        else if (i < 8) modules[i + 1][8] = mod;
+        else modules[n - 15 + i][8] = mod;
+      }
+      for (i = 0; i < 15; i++) {
+        mod = !test && ((bits >> i) & 1) === 1;
+        if (i < 8) modules[8][n - i - 1] = mod;
+        else if (i < 9) modules[8][15 - i - 1 + 1] = mod;
+        else modules[8][15 - i - 1] = mod;
+      }
+      modules[n - 8][8] = !test;
+      if (version >= 7) {
+        bits = bchTypeNumber(version);
+        for (i = 0; i < 18; i++) {
+          mod = !test && ((bits >> i) & 1) === 1;
+          modules[Math.floor(i / 3)][i % 3 + n - 11] = mod;
+          modules[i % 3 + n - 11][Math.floor(i / 3)] = mod;
+        }
+      }
+      var inc = -1, rr2 = n - 1, bitIndex = 7, byteIndex = 0;
+      for (var col = n - 1; col > 0; col -= 2) {
+        if (col === 6) col--;
+        while (true) {
+          for (c = 0; c < 2; c++) {
+            if (modules[rr2][col - c] === null) {
+              var dark = false;
+              if (byteIndex < data.length) dark = ((data[byteIndex] >>> bitIndex) & 1) === 1;
+              if (maskBit(mask, rr2, col - c)) dark = !dark;
+              modules[rr2][col - c] = dark;
+              bitIndex--;
+              if (bitIndex === -1) { byteIndex++; bitIndex = 7; }
+            }
+          }
+          rr2 += inc;
+          if (rr2 < 0 || rr2 >= n) { rr2 -= inc; inc = -inc; break; }
+        }
+      }
+      return modules;
+    }
+
+    function lostPoint(modules, n) {
+      var lost = 0, row, col, sameCount, dark, c2;
+      for (row = 0; row < n; row++) {
+        sameCount = 0;
+        dark = modules[row][0];
+        for (col = 0; col < n; col++) {
+          if (modules[row][col] === dark) {
+            sameCount++;
+            if (sameCount === 5) lost += 3;
+            else if (sameCount > 5) lost++;
+          } else {
+            sameCount = 1;
+            dark = modules[row][col];
+          }
+        }
+      }
+      for (col = 0; col < n; col++) {
+        sameCount = 0;
+        dark = modules[0][col];
+        for (row = 0; row < n; row++) {
+          if (modules[row][col] === dark) {
+            sameCount++;
+            if (sameCount === 5) lost += 3;
+            else if (sameCount > 5) lost++;
+          } else {
+            sameCount = 1;
+            dark = modules[row][col];
+          }
+        }
+      }
+      for (row = 0; row < n - 1; row++) {
+        for (col = 0; col < n - 1; col++) {
+          var count = 0;
+          if (modules[row][col]) count++;
+          if (modules[row + 1][col]) count++;
+          if (modules[row][col + 1]) count++;
+          if (modules[row + 1][col + 1]) count++;
+          if (count === 0 || count === 4) lost += 3;
+        }
+      }
+      for (row = 0; row < n; row++) {
+        for (col = 0; col < n - 6; col++) {
+          if (modules[row][col] && !modules[row][col + 1] && modules[row][col + 2] &&
+              modules[row][col + 3] && modules[row][col + 4] && !modules[row][col + 5] &&
+              modules[row][col + 6]) lost += 40;
+        }
+      }
+      for (col = 0; col < n; col++) {
+        for (row = 0; row < n - 6; row++) {
+          if (modules[row][col] && !modules[row + 1][col] && modules[row + 2][col] &&
+              modules[row + 3][col] && modules[row + 4][col] && !modules[row + 5][col] &&
+              modules[row + 6][col]) lost += 40;
+        }
+      }
+      var darkCount = 0;
+      for (row = 0; row < n; row++) {
+        for (c2 = 0; c2 < n; c2++) if (modules[row][c2]) darkCount++;
+      }
+      lost += Math.floor(Math.abs(100 * darkCount / n / n - 50) / 5) * 10;
+      return lost;
+    }
+
+    var version = 0;
+    for (var v = 1; v <= 10; v++) {
+      var need = 4 + (v < 10 ? 8 : 16) + text.length * 8;
+      if (need <= totalDataCount(v) * 8) { version = v; break; }
+    }
+    if (!version) throw new Error('内容过长，无法生成二维码');
+    var data = makeData(version, text);
+    var n = version * 4 + 17;
+    var bestLost = -1, bestMask = 0;
+    for (var mask = 0; mask < 8; mask++) {
+      var lost = lostPoint(buildMatrix(version, data, true, mask), n);
+      if (bestLost < 0 || lost < bestLost) { bestLost = lost; bestMask = mask; }
+    }
+    return { size: n, modules: buildMatrix(version, data, false, bestMask) };
+  },
+
+  // 把二维码矩阵压成「每行的黑色连续段」，WXML 侧只要两层 wx:for。
+  qrRows(matrix, maxSize) {
+    var mod = Math.max(2, Math.floor((maxSize || 420) / matrix.size));
+    var rows = [];
+    for (var r = 0; r < matrix.size; r++) {
+      var runs = [];
+      var pos = 0;
+      var c = 0;
+      while (c < matrix.size) {
+        if (matrix.modules[r][c]) {
+          var start = c;
+          while (c < matrix.size && matrix.modules[r][c]) c++;
+          runs.push({ g: (start - pos) * mod, w: (c - start) * mod });
+          pos = c;
+        } else {
+          c++;
+        }
+      }
+      rows.push(runs);
+    }
+    return { rows: rows, mod: mod, size: mod * matrix.size };
+  },
+
+  // ==================== 网盘驱动 ====================
+  //
+  // 夸克 / 阿里云盘 / 115 / 百度 / Jellyfin 共用一套接口：页面只调 listDir、
+  // resolveStream、imageSource 与文件操作，不需要知道具体是哪家网盘。
+  //
+  // 路径模型：云端文件没有真实的目录路径，这里用「可读路径 + id 映射表」：
+  //   · item.path 由父目录路径 + 文件名拼出来，用于面包屑、最近播放、收藏；
+  //   · 真正的 file_id 存在 storage 的 ac.idmap.<sourceId> 里（path → id）；
+  //   · 映射缺失时（清过缓存后又从「最近播放」进来）从根目录逐级列下来补齐。
+
+  CLOUD_TYPES: ['quark', 'aliyun', '115', 'baidu', 'jellyfin'],
+
+  isCloudType(type) {
+    return this.CLOUD_TYPES.indexOf(String(type)) >= 0;
+  },
+
+  sourceTypeLabel(type) {
+    var map = {
+      webdav: 'WebDAV', smb: 'SMB', local: '本地',
+      quark: '夸克', aliyun: '阿里云盘', '115': '115', baidu: '百度', jellyfin: 'Jellyfin'
+    };
+    return map[type] || '数据源';
+  },
+
+  // ---------- id 映射表 ----------
+
+  idMap(sourceId) {
+    var m = this.read('ac.idmap.' + sourceId, {});
+    if (!m || typeof m !== 'object' || this.isArray(m)) return {};
+    return m;
+  },
+
+  pickMap(sourceId) {
+    var m = this.read('ac.pickmap.' + sourceId, {});
+    if (!m || typeof m !== 'object' || this.isArray(m)) return {};
+    return m;
+  },
+
+  cacheIds(sourceId, items) {
+    var map = this.idMap(sourceId);
+    var picks = this.pickMap(sourceId);
+    var picked = false;
+    for (var i = 0; i < (items || []).length; i++) {
+      var it = items[i];
+      if (!it || !it.path || !it.id) continue;
+      map[it.path] = String(it.id);
+      if (it.pick) { picks[it.path] = String(it.pick); picked = true; }
+    }
+    this.write('ac.idmap.' + sourceId, map);
+    if (picked) this.write('ac.pickmap.' + sourceId, picks);
+  },
+
+  cloudId(sourceId, path) {
+    var map = this.idMap(sourceId);
+    return map[this.normPath(path)] || '';
+  },
+
+  cloudPick(sourceId, path) {
+    var map = this.pickMap(sourceId);
+    return map[this.normPath(path)] || '';
+  },
+
+  cloudRootId(type) {
+    if (type === 'quark' || type === '115') return '0';
+    if (type === 'aliyun') return 'root';
+    if (type === 'baidu') return '/';
+    return '';
+  },
+
+  // ---------- 通用小工具 ----------
+
+  jsonOf(res, who) {
+    var d = res && res.data;
+    if (typeof d === 'string') {
+      try { d = JSON.parse(d); } catch (e) { d = null; }
+    }
+    if (!d || typeof d !== 'object') {
+      throw new Error((who || '接口') + '返回异常（HTTP ' + (res ? res.statusCode : 0) + '）');
+    }
+    return d;
+  },
+
+  formBody(params) {
+    var parts = [];
+    for (var k in params) {
+      if (!Object.prototype.hasOwnProperty.call(params, k)) continue;
+      var v = params[k];
+      if (v === undefined || v === null) continue;
+      parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));
+    }
+    return parts.join('&');
+  },
+
+  queryString(params) {
+    return this.formBody(params);
+  },
+
+  parseIso(s) {
+    var t = Date.parse(String(s || ''));
+    return isNaN(t) ? 0 : t;
+  },
+
+  // base64 → 二进制字符串（每个字符就是一个字节）。
+  // 阿里云盘的扫码结果 bizExt 是 GBK 编码，只按字节取 ASCII 字段最稳。
+  b64Bytes(text) {
+    var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var src = String(text || '').replace(/-/g, '+').replace(/_/g, '/');
+    var out = '';
+    var buffer = 0, bits = 0;
+    for (var i = 0; i < src.length; i++) {
+      var c = src.charAt(i);
+      if (c === '=') break;
+      var idx = alphabet.indexOf(c);
+      if (idx < 0) continue;
+      buffer = (buffer << 6) | idx;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        out += String.fromCharCode((buffer >> bits) & 0xFF);
+      }
+    }
+    return out;
+  },
+
+  // ---------- 夸克 ----------
+
+  quarkHeaders(source, extra) {
+    var h = {
+      'cookie': source.cookie || '',
+      'user-agent': this.globalData.ua,
+      'referer': 'https://pan.quark.cn/',
+      'accept': 'application/json, text/plain, */*'
+    };
+    for (var k in extra || {}) {
+      if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k];
+    }
+    return h;
+  },
+
+  quarkApi(source, path, opts) {
+    var self = this;
+    var o = opts || {};
+    var sep = path.indexOf('?') >= 0 ? '&' : '?';
+    return this.http({
+      url: 'https://drive.quark.cn' + path + sep + 'pr=ucpro&fr=pc',
+      method: o.method || 'GET',
+      data: o.data,
+      header: this.quarkHeaders(source, o.header),
+      timeout: o.timeout || 25000
+    }).then(function (res) {
+      if (res.statusCode === 401 || res.statusCode === 403) {
+        throw new Error('夸克登录已失效，请重新扫码登录');
+      }
+      var body = self.jsonOf(res, '夸克');
+      var code = Number(body.code);
+      if ((code && code !== 0) || Number(body.status) >= 400) {
+        throw new Error(body.message || ('夸克接口错误 ' + (body.code || body.status)));
+      }
+      return body;
+    });
+  },
+
+  // 夸克目录：fid 为 0 表示根目录
+  quarkList(source, dir, dirId) {
+    var self = this;
+    return this.quarkApi(source, '/1/clouddrive/file/sort', {
+      data: {
+        pdir_fid: dirId || '0',
+        _page: 1,
+        _size: 200,
+        _fetch_total: 1,
+        _fetch_sub_dirs: 0,
+        _sort: 'file_type:asc,file_name:asc'
+      }
+    }).then(function (body) {
+      var list = (body.data && body.data.list) || [];
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        var name = f.file_name || '';
+        if (!name) continue;
+        out.push({
+          id: f.fid || '',
+          name: name,
+          path: self.joinPath(dir, name),
+          isDir: !!f.dir,
+          size: f.dir ? 0 : (Number(f.size) || 0),
+          mtime: Number(f.updated_at || f.l_updated_at || 0)
+        });
+      }
+      return out;
+    });
+  },
+
+  quarkLink(source, fid) {
+    var self = this;
+    return this.quarkApi(source, '/1/clouddrive/file/download', {
+      method: 'POST',
+      data: { fids: [fid] }
+    }).then(function (body) {
+      var arr = (body.data && body.data.list) || (body.data || []);
+      var first = null;
+      if (self.isArray(arr)) first = arr[0];
+      else if (arr && typeof arr === 'object') first = arr;
+      var url = first && (first.download_url || first.preview_url);
+      if (!url) throw new Error('夸克未返回可播放地址');
+      return url;
+    });
+  },
+
+  quarkStream(source, path, fid) {
+    var self = this;
+    return this.quarkLink(source, fid).then(function (url) {
+      var headers = {
+        'cookie': source.cookie || '',
+        'user-agent': self.globalData.streamUa,
+        'referer': 'https://pan.quark.cn/'
+      };
+      return {
+        url: url,
+        headers: headers,
+        headerText: 'Cookie: ' + (source.cookie || '') +
+          ',User-Agent: ' + self.globalData.streamUa +
+          ',Referer: https://pan.quark.cn/'
+      };
+    });
+  },
+
+  // ---------- 阿里云盘 ----------
+
+  aliyunToken(source) {
+    var self = this;
+    var now = Date.now();
+    if (source.accessToken && Number(source.expiresAt || 0) > now + 60000) {
+      return Promise.resolve(source.accessToken);
+    }
+    if (!source.refreshToken) return Promise.reject(new Error('阿里云盘未登录，请重新扫码'));
+    return this.http({
+      url: 'https://auth.aliyundrive.com/v2/account/token',
+      method: 'POST',
+      data: { grant_type: 'refresh_token', refresh_token: source.refreshToken },
+      header: {
+        'content-type': 'application/json',
+        'referer': 'https://www.aliyundrive.com/'
+      },
+      timeout: 25000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '阿里云盘');
+      if (!body.access_token) {
+        throw new Error(body.message || '阿里云盘登录已失效，请重新扫码');
+      }
+      source.accessToken = body.access_token;
+      source.refreshToken = body.refresh_token || source.refreshToken;
+      source.driveId = body.default_drive_id || source.driveId || '';
+      source.expiresAt = Date.now() + (Number(body.expires_in) || 7200) * 1000;
+      self.upsertSource(source);
+      return body.access_token;
+    });
+  },
+
+  aliyunApi(source, path, body) {
+    var self = this;
+    return this.aliyunToken(source).then(function (token) {
+      return self.http({
+        url: 'https://api.aliyundrive.com' + path,
+        method: 'POST',
+        data: body || {},
+        header: {
+          'authorization': 'Bearer ' + token,
+          'content-type': 'application/json',
+          'referer': 'https://www.aliyundrive.com/',
+          'x-canary': 'client=web,app=adrive,version=v4.10.0'
+        },
+        timeout: 25000
+      });
+    }).then(function (res) {
+      var data = self.jsonOf(res, '阿里云盘');
+      if (res.statusCode >= 400 || (data.code && data.code !== 0)) {
+        throw new Error(data.message || ('阿里云盘接口错误 ' + (data.code || res.statusCode)));
+      }
+      return data;
+    });
+  },
+
+  aliyunList(source, dir, dirId) {
+    var self = this;
+    if (!source.driveId) return Promise.reject(new Error('缺少网盘 ID，请重新登录阿里云盘'));
+    return this.aliyunApi(source, '/adrive/v3/file/list', {
+      drive_id: source.driveId,
+      parent_file_id: dirId || 'root',
+      limit: 200,
+      order_by: 'name',
+      order_direction: 'ASC',
+      fields: '*',
+      url_expire_sec: 14400,
+      image_thumbnail_process: 'image/resize,w_400/format,jpg',
+      video_thumbnail_process: 'video/snapshot,t_1000,f_jpg,w_400'
+    }).then(function (body) {
+      var list = body.items || [];
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        var name = f.name || '';
+        if (!name) continue;
+        out.push({
+          id: f.file_id || '',
+          name: name,
+          path: self.joinPath(dir, name),
+          isDir: f.type === 'folder',
+          size: f.type === 'folder' ? 0 : (Number(f.size) || 0),
+          mtime: self.parseIso(f.updated_at || f.created_at)
+        });
+      }
+      return out;
+    });
+  },
+
+  aliyunStream(source, path, fileId) {
+    var self = this;
+    if (!source.driveId) return Promise.reject(new Error('缺少网盘 ID，请重新登录阿里云盘'));
+    return this.aliyunApi(source, '/v2/file/get_download_url', {
+      drive_id: source.driveId,
+      file_id: fileId,
+      expire_sec: 14400
+    }).then(function (body) {
+      var url = body.url || '';
+      if (!url) throw new Error('阿里云盘未返回下载地址');
+      return {
+        url: url,
+        headers: { 'referer': 'https://www.aliyundrive.com/' },
+        headerText: 'Referer: https://www.aliyundrive.com/,User-Agent: ' + self.globalData.ua
+      };
+    });
+  },
+
+  // ---------- 115 ----------
+
+  d115Headers(source, extra) {
+    var h = {
+      'cookie': source.cookie || '',
+      'user-agent': this.globalData.ua,
+      'referer': 'https://115.com/'
+    };
+    for (var k in extra || {}) {
+      if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k];
+    }
+    return h;
+  },
+
+  d115Get(source, path, params) {
+    var self = this;
+    var qs = this.formBody(params || {});
+    var url = 'https://webapi.115.com' + path + (qs ? '?' + qs : '');
+    return this.http({ url: url, method: 'GET', header: this.d115Headers(source), timeout: 25000 })
+      .then(function (res) {
+        if (res.statusCode === 401 || res.statusCode === 403) {
+          throw new Error('115 登录已失效，请重新扫码');
+        }
+        var body = self.jsonOf(res, '115');
+        if (body.state === false) throw new Error(body.error || '115 接口返回失败');
+        return body;
+      });
+  },
+
+  d115Post(source, path, params) {
+    var self = this;
+    var url = 'https://webapi.115.com' + path + '?aid=1';
+    return this.http({
+      url: url,
+      method: 'POST',
+      data: this.formBody(params || {}),
+      header: this.d115Headers(source, { 'content-type': 'application/x-www-form-urlencoded' }),
+      timeout: 25000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '115');
+      if (body.state === false) throw new Error(body.error || '115 接口返回失败');
+      return body;
+    });
+  },
+
+  d115List(source, dir, dirId) {
+    var self = this;
+    return this.d115Get(source, '/files', {
+      aid: 1,
+      cid: dirId || '0',
+      offset: 0,
+      limit: 300,
+      show_dir: 1,
+      snap: 0,
+      natsort: 0,
+      record_open_time: 1,
+      format: 'json',
+      fc_mix: 0,
+      o: 'user_ptime',
+      asc: 0
+    }).then(function (body) {
+      var list = body.data || [];
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        var name = f.n || '';
+        if (!name) continue;
+        var fid = f.fid ? String(f.fid) : '';
+        var isDir = !fid;
+        var id = isDir ? String(f.cid || '') : fid;
+        if (!id) continue;
+        out.push({
+          id: id,
+          name: name,
+          path: self.joinPath(dir, name),
+          isDir: isDir,
+          pick: isDir ? '' : String(f.pc || ''),
+          size: isDir ? 0 : (Number(f.s) || 0),
+          mtime: Number(f.t || 0) * 1000
+        });
+      }
+      return out;
+    });
+  },
+
+  d115Stream(source, path, fileId) {
+    var self = this;
+    var pick = this.cloudPick(source.id, path);
+    var start = pick ? Promise.resolve(pick) : this.d115Get(source, '/files/get_info', { file_id: fileId })
+      .then(function (body) {
+        var data = body.data || {};
+        var pc = '';
+        if (self.isArray(data) && data.length) pc = String(data[0].pc || '');
+        else if (data && typeof data === 'object') pc = String(data.pc || '');
+        if (!pc) throw new Error('115 未返回提取码');
+        return pc;
+      });
+    return start.then(function (pickcode) {
+      return self.d115Get(source, '/files/download', { pickcode: pickcode });
+    }).then(function (body) {
+      var data = body.data || {};
+      var url = typeof data === 'string' ? data : (data.file_url || data.url || '');
+      if (!url) throw new Error('115 未返回下载地址');
+      return {
+        url: url,
+        headers: {
+          'cookie': source.cookie || '',
+          'user-agent': self.globalData.ua,
+          'referer': 'https://115.com/'
+        },
+        headerText: 'Cookie: ' + (source.cookie || '') +
+          ',User-Agent: ' + self.globalData.ua + ',Referer: https://115.com/'
+      };
+    });
+  },
+
+  // ---------- 百度 ----------
+
+  baiduHeaders(source) {
+    return {
+      'cookie': source.cookie || '',
+      'user-agent': source.panUa || this.globalData.baiduUa,
+      'referer': 'https://pan.baidu.com/'
+    };
+  },
+
+  baiduGet(source, path, params) {
+    var self = this;
+    var qs = this.formBody(params || {});
+    var url = 'https://pan.baidu.com' + path + (qs ? '?' + qs : '');
+    return this.http({ url: url, method: 'GET', header: this.baiduHeaders(source), timeout: 25000 })
+      .then(function (res) {
+        var body = self.jsonOf(res, '百度网盘');
+        if (body.errno !== undefined && Number(body.errno) !== 0) {
+          throw new Error(body.errmsg || body.show_msg || ('百度网盘接口错误 ' + body.errno));
+        }
+        return body;
+      });
+  },
+
+  baiduToken(source) {
+    var self = this;
+    if (source.bdstoken) return Promise.resolve(source.bdstoken);
+    return this.baiduGet(source, '/api/gettemplatevariable', {
+      fields: '["bdstoken"]',
+      clienttype: 0,
+      app_id: 250528,
+      web: 1
+    }).then(function (body) {
+      var token = (body.result && body.result.bdstoken) || '';
+      if (!token) throw new Error('百度网盘登录已失效，请重新扫码');
+      source.bdstoken = token;
+      self.upsertSource(source);
+      return token;
+    });
+  },
+
+  baiduList(source, dir, dirId) {
+    var self = this;
+    var target = dirId || '/';
+    return this.baiduToken(source).then(function (token) {
+      return self.baiduGet(source, '/api/list', {
+        dir: target,
+        order: 'name',
+        desc: 0,
+        showempty: 0,
+        web: 1,
+        page: 1,
+        num: 500,
+        channel: 'chunlei',
+        app_id: 250528,
+        clienttype: 0,
+        bdstoken: token
+      });
+    }).then(function (body) {
+      var list = body.list || [];
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        var name = f.server_filename || '';
+        var full = f.path || '';
+        if (!name || !full) continue;
+        out.push({
+          id: String(f.fs_id || ''),
+          name: name,
+          path: self.joinPath(dir, name),
+          isDir: Number(f.isdir) === 1,
+          size: Number(f.size) || 0,
+          mtime: (Number(f.server_mtime) || 0) * 1000
+        });
+      }
+      return out;
+    });
+  },
+
+  baiduStream(source, path, fsId) {
+    var self = this;
+    return this.baiduGet(source, '/api/filemetas', {
+      fsids: '[' + fsId + ']',
+      dlink: 1,
+      web: 5,
+      app_id: 250528,
+      channel: 'chunlei',
+      clienttype: 0
+    }).then(function (body) {
+      var info = (body.info && body.info[0]) || {};
+      var url = info.dlink || '';
+      if (!url) throw new Error('百度网盘未返回播放地址（可能是会员限制）');
+      return {
+        url: url,
+        headers: {
+          'user-agent': source.panUa || self.globalData.baiduUa,
+          'referer': 'https://pan.baidu.com/'
+        },
+        headerText: 'User-Agent: ' + (source.panUa || self.globalData.baiduUa) +
+          ',Referer: https://pan.baidu.com/'
+      };
+    });
+  },
+
+  // ---------- Jellyfin ----------
+
+  jellyfinHeaders(source) {
+    return {
+      'content-type': 'application/json',
+      'X-Emby-Authorization': 'MediaBrowser Client="AnyCloud", Device="Switch", ' +
+        'DeviceId="anycloud-miniapp", Version="1.0.0"'
+    };
+  },
+
+  jellyfinGet(source, path, params) {
+    var self = this;
+    var qs = this.formBody(params || {});
+    var url = String(source.url || '').replace(/\/+$/, '') + path + (qs ? '?' + qs : '');
+    return this.http({ url: url, method: 'GET', header: this.jellyfinHeaders(source), timeout: 25000 })
+      .then(function (res) {
+        if (res.statusCode === 401) throw new Error('Jellyfin 登录已失效，请重新登录');
+        if (res.statusCode >= 400) throw new Error('Jellyfin 返回 HTTP ' + res.statusCode);
+        return self.jsonOf(res, 'Jellyfin');
+      });
+  },
+
+  jellyfinLogin(url, user, pass) {
+    var self = this;
+    var base = String(url || '').trim().replace(/\/+$/, '');
+    if (base.indexOf('http://') !== 0 && base.indexOf('https://') !== 0) {
+      base = 'http://' + base;
+    }
+    return this.http({
+      url: base + '/Users/AuthenticateByName',
+      method: 'POST',
+      data: { Username: user, Pw: pass },
+      header: this.jellyfinHeaders({}),
+      timeout: 25000
+    }).then(function (res) {
+      if (res.statusCode === 401) throw new Error('账号或密码不正确');
+      var body = self.jsonOf(res, 'Jellyfin');
+      if (!body.AccessToken) throw new Error('Jellyfin 未返回访问令牌');
+      return {
+        url: base,
+        token: body.AccessToken,
+        userId: (body.User && body.User.Id) || '',
+        userName: (body.User && body.User.Name) || user
+      };
+    });
+  },
+
+  jellyfinList(source, dir, dirId) {
+    var self = this;
+    if (!source.token || !source.userId) {
+      return Promise.reject(new Error('Jellyfin 未登录，请重新登录'));
+    }
+    if (!dirId) {
+      // 根目录 = 各个媒体库视图
+      return this.jellyfinGet(source, '/Users/' + source.userId + '/Views', {
+        api_key: source.token
+      }).then(function (body) {
+        return self.jellyfinItems(body, dir, true);
+      });
+    }
+    return this.jellyfinGet(source, '/Users/' + source.userId + '/Items', {
+      ParentId: dirId,
+      StartIndex: 0,
+      Limit: 300,
+      SortBy: 'SortName',
+      SortOrder: 'Ascending',
+      Fields: 'ImageTags,ProductionYear,IndexNumber,ParentIndexNumber,SeriesName',
+      api_key: source.token
+    }).then(function (body) {
+      return self.jellyfinItems(body, dir, false);
+    });
+  },
+
+  jellyfinItems(body, dir, root) {
+    var list = body.Items || [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it || !it.Id) continue;
+      var type = it.Type || '';
+      var isDir = root || type === 'CollectionFolder' || type === 'Folder' ||
+        type === 'Series' || type === 'Season' || type === 'BoxSet' ||
+        it.IsFolder === true;
+      var name = it.Name || '未命名';
+      if (!isDir) {
+        if (type === 'Episode') {
+          var idx = Number(it.IndexNumber) || 0;
+          var season = Number(it.ParentIndexNumber) || 0;
+          name = 'S' + (season < 10 ? '0' : '') + season + 'E' +
+            (idx < 10 ? '0' : '') + idx + ' · ' + name;
+        } else if (type === 'Movie' && Number(it.ProductionYear) > 0) {
+          name += ' (' + it.ProductionYear + ')';
+        } else if (type !== 'Movie' && type !== 'Video' && type !== 'Episode' &&
+          type !== 'MusicVideo' && type.indexOf('Audio') !== 0) {
+          continue;
+        }
+      }
+      out.push({
+        id: it.Id,
+        name: name,
+        path: this.joinPath(dir, name),
+        isDir: isDir,
+        size: 0,
+        mtime: 0
+      });
+    }
+    return out;
+  },
+
+  jellyfinStream(source, path, itemId) {
+    var base = String(source.url || '').replace(/\/+$/, '');
+    return Promise.resolve({
+      url: base + '/Videos/' + itemId + '/stream?static=true&api_key=' + source.token,
+      headers: {},
+      headerText: ''
+    });
+  },
+
+  // ---------- 统一目录读取 ----------
+
+  cloudListRaw(source, dir, dirId) {
+    var type = source.type;
+    if (type === 'quark') return this.quarkList(source, dir, dirId);
+    if (type === 'aliyun') return this.aliyunList(source, dir, dirId);
+    if (type === '115') return this.d115List(source, dir, dirId);
+    if (type === 'baidu') return this.baiduList(source, dir, dirId);
+    if (type === 'jellyfin') return this.jellyfinList(source, dir, dirId);
+    return Promise.reject(new Error('未知的网盘类型：' + type));
+  },
+
+  // 把可读路径换成网盘内部的目录 id，必要时逐级补齐映射
+  cloudDirId(source, dirPath) {
+    var self = this;
+    var dir = this.normPath(dirPath || '/');
+    if (dir === '/') return Promise.resolve(this.cloudRootId(source.type));
+    var cached = this.cloudId(source.id, dir);
+    if (cached) return Promise.resolve(cached);
+    var parent = this.parentPath(dir);
+    var name = this.baseName(dir);
+    return this.cloudDirId(source, parent).then(function (pid) {
+      return self.cloudListRaw(source, parent, pid).then(function (items) {
+        self.cacheIds(source.id, items);
+        for (var i = 0; i < items.length; i++) {
+          if (items[i].name === name) return items[i].id;
+        }
+        throw new Error('目录不存在或已被移动：' + name);
+      });
+    });
+  },
+
+  cloudList(source, dirPath) {
+    var self = this;
+    var dir = this.normPath(dirPath || '/');
+    return this.cloudDirId(source, dir).then(function (id) {
+      return self.cloudListRaw(source, dir, id).then(function (items) {
+        self.cacheIds(source.id, items);
+        return items;
+      });
+    });
+  },
+
+  // 按路径找到网盘内部 file id（最近播放 / 收藏可能只存了路径）
+  cloudFileId(source, path) {
+    var self = this;
+    var target = this.normPath(path);
+    var cached = this.cloudId(source.id, target);
+    if (cached) return Promise.resolve(cached);
+    var parent = this.parentPath(target);
+    var name = this.baseName(target);
+    return this.cloudList(source, parent).then(function (items) {
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].name === name) return items[i].id;
+      }
+      throw new Error('文件已不存在：' + name);
+    });
+  },
+
+  cloudStream(source, path) {
+    var self = this;
+    return this.cloudFileId(source, path).then(function (id) {
+      var type = source.type;
+      if (type === 'quark') return self.quarkStream(source, path, id);
+      if (type === 'aliyun') return self.aliyunStream(source, path, id);
+      if (type === '115') return self.d115Stream(source, path, id);
+      if (type === 'baidu') return self.baiduStream(source, path, id);
+      if (type === 'jellyfin') return self.jellyfinStream(source, path, id);
+      throw new Error('未知的网盘类型：' + type);
+    });
+  },
+
+  // ---------- 云端文件操作 ----------
+
+  cloudMkdir(source, dirPath, name) {
+    var self = this;
+    var type = source.type;
+    if (type === 'quark') {
+      return this.cloudDirId(source, dirPath).then(function (pid) {
+        return self.quarkApi(source, '/1/clouddrive/folder', {
+          method: 'POST',
+          data: { pdir_fid: pid, file_name: name }
+        });
+      }).then(function () { return true; });
+    }
+    if (type === 'aliyun') {
+      return this.cloudDirId(source, dirPath).then(function (pid) {
+        return self.aliyunApi(source, '/adrive/v2/file/create', {
+          drive_id: source.driveId,
+          parent_file_id: pid,
+          name: name,
+          type: 'folder',
+          check_name_mode: 'auto_rename'
+        });
+      }).then(function () { return true; });
+    }
+    if (type === '115') {
+      return this.cloudDirId(source, dirPath).then(function (pid) {
+        return self.d115Post(source, '/files/add', { pid: pid, cname: name });
+      }).then(function () { return true; });
+    }
+    throw new Error('该网盘暂不支持新建文件夹');
+  },
+
+  cloudRename(source, path, newName) {
+    var self = this;
+    var type = source.type;
+    return this.cloudFileId(source, path).then(function (id) {
+      if (type === 'quark') {
+        return self.quarkApi(source, '/1/clouddrive/file/rename', {
+          method: 'POST',
+          data: { fid: id, file_name: newName }
+        });
+      }
+      if (type === 'aliyun') {
+        return self.aliyunApi(source, '/adrive/v2/file/update', {
+          drive_id: source.driveId,
+          file_id: id,
+          name: newName,
+          check_name_mode: 'auto_rename'
+        });
+      }
+      if (type === '115') {
+        var params = { files_ids: id };
+        params['files_new_name[' + id + ']'] = newName;
+        return self.d115Post(source, '/files/batch_rename', params);
+      }
+      throw new Error('该网盘暂不支持重命名');
+    }).then(function () { return true; });
+  },
+
+  cloudRemove(source, path) {
+    var self = this;
+    var type = source.type;
+    return this.cloudFileId(source, path).then(function (id) {
+      if (type === 'quark') {
+        return self.quarkApi(source, '/1/clouddrive/file/delete', {
+          method: 'POST',
+          data: { fids: [id], action_type: 2 }
+        });
+      }
+      if (type === 'aliyun') {
+        return self.aliyunApi(source, '/v2/recyclebin/trash', {
+          drive_id: source.driveId,
+          file_id: id
+        });
+      }
+      if (type === '115') {
+        var params = {};
+        params['fid[0]'] = id;
+        return self.d115Post(source, '/rb/delete', params);
+      }
+      throw new Error('该网盘暂不支持删除');
+    }).then(function () { return true; });
+  },
+
+  // ==================== 扫码登录流程 ====================
+
+  // ---------- 夸克 ----------
+
+  quarkQr() {
+    var self = this;
+    return this.http({
+      url: 'https://uop.quark.cn/cas/ajax/getTokenForQrcodeLogin?client_id=532&v=1.2&request_id=' + this.uuid4(),
+      method: 'GET',
+      header: { 'user-agent': this.globalData.ua, 'referer': 'https://pan.quark.cn/' },
+      timeout: 20000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '夸克');
+      var token = body.data && body.data.members && body.data.members.token;
+      if (!token) throw new Error(body.message || '获取夸克登录二维码失败');
+      return {
+        token: token,
+        content: 'https://su.quark.cn/4_eMHBJ?token=' + token +
+          '&client_id=532&ssb=weblogin&uc_biz_str=' +
+          'S%3Acustom%7COPT%3ASAREA%400%7COPT%3AIMMERSIVE%401%7COPT%3ABACK_BTN_STYLE%400'
+      };
+    });
+  },
+
+  quarkQrPoll(token) {
+    var self = this;
+    return this.http({
+      url: 'https://uop.quark.cn/cas/ajax/getServiceTicketByQrcodeToken?client_id=532&v=1.2' +
+        '&token=' + encodeURIComponent(token) + '&request_id=' + this.uuid4(),
+      method: 'GET',
+      header: { 'user-agent': this.globalData.ua, 'referer': 'https://pan.quark.cn/' },
+      timeout: 20000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '夸克');
+      var status = Number(body.status);
+      if (status === 50004002) return { state: 'expired' };
+      if (status !== 2000000) return { state: 'waiting' };
+      var ticket = body.data && body.data.members && body.data.members.service_ticket;
+      if (!ticket) return { state: 'waiting' };
+      return { state: 'ok', ticket: ticket };
+    });
+  },
+
+  quarkQrLogin(ticket) {
+    var self = this;
+    return this.http({
+      url: 'https://pan.quark.cn/account/info?st=' + encodeURIComponent(ticket) +
+        '&lw=scan&fr=pc&platform=pc',
+      method: 'GET',
+      header: { 'user-agent': this.globalData.ua, 'referer': 'https://pan.quark.cn/' },
+      timeout: 20000
+    }).then(function (res) {
+      var cookie = self.cookieString(res.cookies || {});
+      if (!cookie) throw new Error('夸克未返回登录凭证');
+      return self.http({
+        url: 'https://drive.quark.cn/1/clouddrive/config?pr=ucpro&fr=pc',
+        method: 'GET',
+        header: {
+          'cookie': cookie,
+          'user-agent': self.globalData.ua,
+          'referer': 'https://pan.quark.cn/'
+        },
+        timeout: 20000
+      }).then(function (res2) {
+        var extra = self.cookieString(res2.cookies || {});
+        return extra ? self.mergeCookies(cookie, extra) : cookie;
+      }, function () { return cookie; });
+    });
+  },
+
+  // ---------- 阿里云盘 ----------
+
+  aliyunQr() {
+    var self = this;
+    var fields = {
+      appName: 'aliyun_drive', fromSite: '52', appEntrance: 'web',
+      isMobile: 'false', lang: 'zh_CN', returnUrl: '', bizParams: '', '_bx-v': '2.5.3'
+    };
+    return this.http({
+      url: 'https://passport.aliyundrive.com/newlogin/qrcode/generate.do?' + this.queryString(fields),
+      method: 'POST',
+      data: this.queryString(fields),
+      header: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'user-agent': this.globalData.ua,
+        'referer': 'https://www.aliyundrive.com/',
+        'origin': 'https://www.aliyundrive.com'
+      },
+      timeout: 25000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '阿里云盘');
+      var data = (body.content && body.content.data) || {};
+      var t = data.t === undefined || data.t === null ? '' : String(data.t);
+      var ck = data.ck || '';
+      var url = data.qrCodeUrl || data.codeContent || '';
+      if (!t || !ck || !url) {
+        throw new Error((body.content && body.content.message) || '获取阿里云盘二维码失败');
+      }
+      return { token: t + '|' + ck, content: url };
+    });
+  },
+
+  aliyunQrPoll(token) {
+    var self = this;
+    var bar = String(token || '').indexOf('|');
+    if (bar < 0) return Promise.resolve({ state: 'expired' });
+    var t = token.slice(0, bar);
+    var ck = token.slice(bar + 1);
+    var fields = {
+      t: t, ck: ck, appName: 'aliyun_drive', fromSite: '52', appEntrance: 'web',
+      isMobile: 'false', lang: 'zh_CN', returnUrl: '', bizParams: '', '_bx-v': '2.5.3'
+    };
+    return this.http({
+      url: 'https://passport.aliyundrive.com/newlogin/qrcode/query.do?' + this.queryString(fields),
+      method: 'POST',
+      data: this.queryString(fields),
+      header: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'user-agent': this.globalData.ua,
+        'referer': 'https://www.aliyundrive.com/',
+        'origin': 'https://www.aliyundrive.com'
+      },
+      timeout: 25000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '阿里云盘');
+      var data = (body.content && body.content.data) || {};
+      var state = data.qrCodeStatus || 'NEW';
+      if (state === 'SCANED') return { state: 'scanned' };
+      if (state === 'EXPIRED') return { state: 'expired' };
+      if (state === 'CONFIRMED') {
+        // bizExt 是 GBK 的 base64，只能按字节取 ASCII 字段
+        var raw = self.b64Bytes(data.bizExt || '');
+        var access = (raw.match(/"access_?[Tt]oken"\s*:\s*"([^"]+)"/) || [])[1] || '';
+        var refresh = (raw.match(/"refresh_?[Tt]oken"\s*:\s*"([^"]+)"/) || [])[1] || '';
+        var drive = (raw.match(/"default_?[Dd]rive_?[Ii]d"\s*:\s*"([^"]+)"/) || [])[1] || '';
+        var nick = (raw.match(/"nick_?[Nn]ame"\s*:\s*"([^"]+)"/) || [])[1] || '';
+        if (!access || !refresh) return { state: 'waiting' };
+        return {
+          state: 'ok',
+          accessToken: access,
+          refreshToken: refresh,
+          driveId: drive,
+          nickname: nick
+        };
+      }
+      return { state: 'waiting' };
+    });
+  },
+
+  // ---------- 115 ----------
+
+  d115Qr() {
+    var self = this;
+    return this.http({
+      url: 'https://qrcodeapi.115.com/api/1.0/web/1.0/token',
+      method: 'GET',
+      header: { 'user-agent': this.globalData.ua, 'referer': 'https://115.com/' },
+      timeout: 20000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '115');
+      var data = body.data || {};
+      var uid = String(data.uid || '');
+      var time = String(data.time || '');
+      var sign = String(data.sign || '');
+      var content = data.qrcode || ('https://115.com/scan/dg-' + uid);
+      if (!uid || !sign) throw new Error('获取 115 登录二维码失败');
+      return { token: uid + '|' + time + '|' + sign, content: content };
+    });
+  },
+
+  d115QrPoll(token) {
+    var self = this;
+    var parts = String(token || '').split('|');
+    if (parts.length !== 3) return Promise.resolve({ state: 'expired' });
+    var uid = parts[0];
+    return this.http({
+      url: 'https://qrcodeapi.115.com/get/status/?' + this.queryString({
+        uid: parts[0], time: parts[1], sign: parts[2]
+      }),
+      method: 'GET',
+      header: { 'user-agent': this.globalData.ua, 'referer': 'https://115.com/' },
+      timeout: 20000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '115');
+      var status = Number((body.data && body.data.status) || 0);
+      if (status === 1) return { state: 'scanned' };
+      if (status === -1 || status === -2) return { state: 'expired' };
+      if (status !== 2) return { state: 'waiting' };
+      // 已确认：换 Cookie
+      return self.http({
+        url: 'https://passportapi.115.com/app/1.0/web/1.0/login/qrcode',
+        method: 'POST',
+        data: self.formBody({ account: uid, app: 'web' }),
+        header: {
+          'content-type': 'application/x-www-form-urlencoded',
+          'user-agent': self.globalData.ua,
+          'referer': 'https://115.com/'
+        },
+        timeout: 20000
+      }).then(function (res2) {
+        var login = self.jsonOf(res2, '115');
+        var data = (login.data && login.data.cookie) || login.data || {};
+        var cookie = typeof data === 'string' ? data : self.cookieString(data);
+        if (!cookie) return { state: 'expired' };
+        return { state: 'ok', cookie: cookie };
+      });
+    });
+  },
+
+  // ---------- 百度 ----------
+
+  baiduQr() {
+    var self = this;
+    return this.http({
+      url: 'https://passport.baidu.com/v2/api/getqrcode?' + this.queryString({
+        lp: 'pc', qrloginfrom: 'pc', tpl: 'netdisk'
+      }),
+      method: 'GET',
+      header: { 'user-agent': this.globalData.ua, 'referer': 'https://pan.baidu.com/' },
+      timeout: 20000
+    }).then(function (res) {
+      var body = self.jsonOf(res, '百度网盘');
+      if (Number(body.errno) !== 0) throw new Error('获取百度登录二维码失败');
+      var image = String(body.imgurl || '');
+      if (image.indexOf('http') !== 0) image = 'https://' + image.replace(/^\/+/, '');
+      if (!image || !body.sign) throw new Error('获取百度登录二维码失败');
+      return { token: String(body.sign), image: image };
+    });
+  },
+
+  baiduQrPoll(sign) {
+    var self = this;
+    if (!sign) return Promise.resolve({ state: 'expired' });
+    return this.http({
+      url: 'https://passport.baidu.com/channel/unicast?' + this.queryString({
+        channel_id: sign, callback: '', tpl: 'netdisk', _: Date.now()
+      }),
+      method: 'GET',
+      header: { 'user-agent': this.globalData.ua, 'referer': 'https://pan.baidu.com/' },
+      timeout: 20000
+    }).then(function (res) {
+      var text = String(res.data || '');
+      // 接口可能返回 JSONP：callback({...})
+      var start = text.indexOf('{');
+      var end = text.lastIndexOf('}');
+      if (start < 0 || end <= start) return { state: 'waiting' };
+      var body = null;
+      try { body = JSON.parse(text.slice(start, end + 1)); } catch (e) { return { state: 'waiting' }; }
+      if (Number(body.errno) !== 0) return { state: 'waiting' };
+      var channel = null;
+      try { channel = JSON.parse(body.channel_v || '{}'); } catch (e) { channel = null; }
+      if (!channel) return { state: 'waiting' };
+      if (!channel.v) {
+        if (Number(channel.status) === 1) return { state: 'scanned' };
+        if (Number(channel.status) === 2) return { state: 'expired' };
+        return { state: 'waiting' };
+      }
+      // 扫到 BDUSS 临时值：换正式 Cookie
+      return self.http({
+        url: 'https://passport.baidu.com/v3/login/main/qrbdusslogin?' + self.queryString({
+          bduss: channel.v, u: 'https://pan.baidu.com/', tpl: 'netdisk',
+          apiver: 'v3', tt: Date.now()
+        }),
+        method: 'GET',
+        header: { 'user-agent': self.globalData.ua, 'referer': 'https://pan.baidu.com/' },
+        timeout: 20000
+      }).then(function (res2) {
+        var cookie = self.cookieString(res2.cookies || {});
+        if (cookie.indexOf('BDUSS=') < 0) {
+          var raw = String(res2.header && (res2.header['Set-Cookie'] || res2.header['set-cookie']) || '');
+          var hit = raw.match(/BDUSS=([^;]+)/);
+          if (!hit) return { state: 'expired' };
+          cookie = cookie ? cookie + '; BDUSS=' + hit[1] : 'BDUSS=' + hit[1];
+        }
+        return self.http({
+          url: 'https://pan.baidu.com/rest/2.0/xpan/nas?' + self.queryString({ method: 'uinfo', lang: 'zh' }),
+          method: 'GET',
+          header: {
+            'cookie': cookie,
+            'user-agent': self.globalData.baiduUa,
+            'referer': 'https://pan.baidu.com/'
+          },
+          timeout: 20000
+        }).then(function (res3) {
+          var info = {};
+          try { info = self.jsonOf(res3, '百度网盘'); } catch (e) { info = {}; }
+          return {
+            state: 'ok',
+            cookie: cookie,
+            uid: info.uk ? String(info.uk) : '',
+            nickname: info.netdisk_name || info.baidu_name || ''
+          };
+        }, function () {
+          return { state: 'ok', cookie: cookie, uid: '', nickname: '' };
+        });
+      });
+    });
+  },
+
+  // ---------- Cookie 拼接 ----------
+
+  cookieString(map) {
+    var parts = [];
+    for (var k in map) {
+      if (!Object.prototype.hasOwnProperty.call(map, k) || !map[k]) continue;
+      parts.push(k + '=' + map[k]);
+    }
+    return parts.join('; ');
+  },
+
+  mergeCookies(a, b) {
+    var map = {};
+    function add(s) {
+      if (!s) return;
+      var pairs = String(s).split(';');
+      for (var i = 0; i < pairs.length; i++) {
+        var pair = pairs[i].replace(/^\s+|\s+$/g, '');
+        var eq = pair.indexOf('=');
+        if (eq > 0) map[pair.slice(0, eq)] = pair.slice(eq + 1);
+      }
+    }
+    add(a);
+    add(b);
+    return this.cookieString(map);
+  },
+
+  uuid4() {
+    var d = '0123456789abcdef', s = '';
+    for (var i = 0; i < 36; i++) {
+      if (i === 8 || i === 13 || i === 18 || i === 23) s += '-';
+      else if (i === 14) s += '4';
+      else if (i === 19) s += d[8 + Math.floor(Math.random() * 4)];
+      else s += d[Math.floor(Math.random() * 16)];
+    }
+    return s;
   }
 });
