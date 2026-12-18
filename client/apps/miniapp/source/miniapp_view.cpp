@@ -84,8 +84,10 @@ namespace {
 constexpr float kRpxDesignWidth = 750.0f;
 constexpr float kRpxBaseWidth = 640.0f;
 
-// 容器强调色：Switch 系统蓝，和首页/商店的蓝色主色一致。
-const Rgba kAccent{0.039f, 0.518f, 1.0f, 1.0f};
+// 容器强调色：固定用 AnyCloud 的薄荷绿 #14BE8C，和原版 borealis 的
+// theme["brls/accent"] 一致。原来用系统蓝，焦点框、开关、滑杆都是蓝的，
+// 和亮色白底 + 薄荷绿的界面拼在一起很突兀。
+const Rgba kAccent{0.078f, 0.745f, 0.549f, 1.0f};
 const Rgba kTextPrimary{0.94f, 0.95f, 0.96f, 1.0f};
 const Rgba kTextMuted{0.55f, 0.58f, 0.62f, 1.0f};
 
@@ -3827,10 +3829,9 @@ void MiniappView::drawSwiper(NVGcontext* vg, RenderNode& node, float alpha,
 void MiniappView::drawFocusRing(NVGcontext* vg, const RenderNode& node) {
     // 焦点框要跟随最近的滚动/裁剪祖先一起裁剪，否则列表滚动后卡片被裁掉，
     // 焦点框却会画到列表外的上方区域（表现为压在横幅或资讯上）。
-    // 焦点框比卡片外扩 3px、描边 3px，最多伸出卡片 6px。剪裁区要按这个外扩量
-    // 放大，否则贴着列表边缘的卡片（第一行/最左一列）选中框会被裁掉一圈，
-    // 看起来像被别的东西挡住。
-    constexpr float kRingOverhang = 7.0f;
+    // 现在描边贴在内侧，理论上不会被裁；这里仍按 4px 余量放大裁剪区，
+    // 免得贴着列表边缘的卡片（第一行/最左一列）描边被切掉一圈。
+    constexpr float kRingOverhang = 4.0f;
     bool hasClip = false;
     float clipLeft = 0.0f;
     float clipTop = 0.0f;
@@ -3866,19 +3867,16 @@ void MiniappView::drawFocusRing(NVGcontext* vg, const RenderNode& node) {
         nvgScissor(vg, clipLeft, clipTop, clipWidth, clipHeight);
     }
 
-    float radius = clampRadius(node.style.borderRadius + 4.0f, node.absWidth, node.absHeight);
+    // 原版焦点框：2px 强调色描边，贴着节点内侧画、圆角跟随节点，
+    // 不发光也不向外扩——外扩加光晕会让卡片和标签「浮」在版面上，
+    // 相邻标签之间还会互相压线，看起来像画歪了。
+    float innerWidth = std::max(0.0f, node.absWidth - 2.0f);
+    float innerHeight = std::max(0.0f, node.absHeight - 2.0f);
+    float radius = clampRadius(node.style.borderRadius - 1.0f, innerWidth, innerHeight);
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, node.absLeft - 3.0f, node.absTop - 3.0f,
-                   node.absWidth + 6.0f, node.absHeight + 6.0f, radius);
-    nvgStrokeColor(vg, nvgRGBAf(kAccent.r, kAccent.g, kAccent.b, 0.35f));
-    nvgStrokeWidth(vg, 6.0f);
-    nvgStroke(vg);
-
-    nvgBeginPath(vg);
-    nvgRoundedRect(vg, node.absLeft - 2.0f, node.absTop - 2.0f,
-                   node.absWidth + 4.0f, node.absHeight + 4.0f, radius);
+    nvgRoundedRect(vg, node.absLeft + 1.0f, node.absTop + 1.0f, innerWidth, innerHeight, radius);
     nvgStrokeColor(vg, toColor(kAccent));
-    nvgStrokeWidth(vg, 3.0f);
+    nvgStrokeWidth(vg, 2.0f);
     nvgStroke(vg);
 
     if (hasClip) nvgRestore(vg);
