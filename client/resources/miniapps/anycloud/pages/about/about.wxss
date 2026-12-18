@@ -41,7 +41,7 @@
   border-radius: 13px;
   padding-left: 12px;
   padding-right: 12px;
-  background-color: #00000026;
+  background-color: rgba(0, 0, 0, 0.15);
   align-items: center;
   justify-content: center;
 }

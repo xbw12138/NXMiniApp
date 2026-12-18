@@ -8,7 +8,11 @@ Page({
     sourceDetail: '先添加云端网盘 / WebDAV / SMB / 本地目录',
     providerText: '未添加数据源',
     stats: '',
-    version: ''
+    version: '',
+    dialogOn: false,
+    dialogTitle: '',
+    dialogKind: '',
+    dialogRows: []
   },
 
   onLoad() {
@@ -51,58 +55,94 @@ Page({
     });
   },
 
-  onSwitchSource() {
+  // ---------- 弹窗：原版是底部大面板 + 勾选列表（不是系统 action sheet） ----------
+
+  showDialog(title, kind, rows) {
+    var list = rows || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].checked === undefined) list[i].checked = false;
+    }
+    this.setData({
+      dialogOn: true,
+      dialogTitle: title,
+      dialogKind: kind,
+      dialogRows: list
+    });
+  },
+
+  closeDialog() {
+    this.setData({ dialogOn: false, dialogRows: [] });
+  },
+
+  openSourceDialog() {
     var app = getApp();
     var list = app.sources();
     if (!list.length) {
-      this.onAdd();
+      this.openAddDialog();
       return;
     }
-    var options = [];
-    var ids = [];
     var defId = app.defaultSourceId();
+    var rows = [];
     for (var i = 0; i < list.length; i++) {
-      var name = list[i].name || app.sourceTypeLabel(list[i].type);
-      options.push(list[i].id === defId ? '✓ ' + name : name);
-      ids.push(list[i].id);
+      rows.push({
+        label: list[i].name || app.sourceTypeLabel(list[i].type),
+        value: list[i].id,
+        checked: list[i].id === defId
+      });
     }
-    var self = this;
-    wx.showActionSheet({
-      alertText: '切换数据源',
-      itemList: options,
-      success: function (res) {
-        var src = app.sourceById(ids[res.tapIndex]);
-        if (!src) return;
-        app.setDefaultSource(src.id);
-        app.toast('已切换到 ' + (src.name || app.sourceTypeLabel(src.type)));
-        self.reload();
-      }
-    });
+    rows.push({ label: '＋ 添加数据源', value: '__add', checked: false });
+    this.showDialog('切换数据源', 'source', rows);
   },
 
-  onAdd() {
-    var self = this;
-    wx.showActionSheet({
-      alertText: '添加数据源',
-      itemList: ['云端网盘', 'WebDAV', 'SMB 共享', '本地目录'],
-      success: function (res) {
-        if (res.tapIndex === 0) self.pickCloud();
-        else if (res.tapIndex === 1) wx.navigateTo({ url: '/pages/source/source?type=webdav' });
-        else if (res.tapIndex === 2) wx.navigateTo({ url: '/pages/source/source?type=smb' });
-        else if (res.tapIndex === 3) wx.navigateTo({ url: '/pages/source/source?type=local' });
-      }
-    });
+  openAddDialog() {
+    this.showDialog('添加数据源', 'add', [
+      { label: '云端网盘', value: 'cloud' },
+      { label: 'WebDAV', value: 'webdav' },
+      { label: 'SMB 共享', value: 'smb' },
+      { label: '本地目录', value: 'local' }
+    ]);
   },
 
-  pickCloud() {
-    var types = ['quark', 'aliyun', '115', 'baidu', 'jellyfin'];
-    wx.showActionSheet({
-      alertText: '选择网盘',
-      itemList: ['夸克网盘', '阿里云盘', '115 网盘', '百度网盘', 'Jellyfin'],
-      success: function (res) {
-        wx.navigateTo({ url: '/pages/login/login?type=' + encodeURIComponent(types[res.tapIndex]) });
+  openCloudDialog() {
+    this.showDialog('选择网盘', 'cloud', [
+      { label: '夸克网盘', value: 'quark' },
+      { label: '阿里云盘', value: 'aliyun' },
+      { label: '115 网盘', value: '115' },
+      { label: '百度网盘', value: 'baidu' },
+      { label: 'Jellyfin', value: 'jellyfin' }
+    ]);
+  },
+
+  onDialogPick(e) {
+    var app = getApp();
+    var value = e.currentTarget.dataset.value;
+    var kind = this.data.dialogKind;
+    if (kind === 'source') {
+      if (value === '__add') {
+        this.openAddDialog();
+        return;
       }
-    });
+      var src = app.sourceById(value);
+      if (!src) return;
+      app.setDefaultSource(value);
+      app.toast('已切换到 ' + (src.name || app.sourceTypeLabel(src.type)));
+      this.closeDialog();
+      this.reload();
+      return;
+    }
+    if (kind === 'add') {
+      this.closeDialog();
+      if (value === 'cloud') {
+        this.openCloudDialog();
+        return;
+      }
+      wx.navigateTo({ url: '/pages/source/source?type=' + value });
+      return;
+    }
+    if (kind === 'cloud') {
+      this.closeDialog();
+      wx.navigateTo({ url: '/pages/login/login?type=' + encodeURIComponent(value) });
+    }
   },
 
   openConfig() { wx.navigateTo({ url: '/pages/config/config' }); },
@@ -110,9 +150,13 @@ Page({
   showFeatures() { wx.navigateTo({ url: '/pages/features/features' }); },
   showControls() { wx.navigateTo({ url: '/pages/guide/guide' }); },
 
-  // L / R 切栏目
+  // L / R 切栏目；弹窗打开时 B 先关弹窗
   onKeyDown(e) {
     var key = (e && e.key) || '';
+    if (key === 'b' && this.data.dialogOn) {
+      this.closeDialog();
+      return true;
+    }
     if (key === 'lb' || key === 'rb') {
       return getApp().switchTabBy('settings', key === 'rb' ? 1 : -1);
     }
