@@ -10,6 +10,8 @@
     "pages/source/source",
     "pages/login/login",
     "pages/live/live",
+    "pages/shelf/shelf",
+    "pages/shot/shot",
     "pages/logs/logs"
   ],
   "window": {

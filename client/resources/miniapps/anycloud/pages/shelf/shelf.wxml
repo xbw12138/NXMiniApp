@@ -1,0 +1,55 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">书架</text>
+    <view class="nav-item nav-on"><text class="nav-text nav-on-text">书架</text></view>
+    <view class="nav-item" bindtap="goRecent"><text class="nav-text">最近播放</text></view>
+    <view class="nav-item" bindtap="goFiles"><text class="nav-text">文件浏览</text></view>
+    <view class="nav-item" bindtap="goSettings"><text class="nav-text">设置</text></view>
+    <view class="side-foot">
+      <text class="side-hint">A 继续阅读</text>
+      <text class="side-hint">⋯ 移出书架</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">书架</text>
+        <text class="subtitle">{{subtitle}}</text>
+      </view>
+      <view class="actions">
+        <view class="chip chip-warn" bindtap="clearAll"><text class="chip-text">清空</text></view>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" scroll-y="{{true}}">
+      <view wx:for="{{items}}" wx:key="path" class="row" autofocus="{{index === 0}}"
+            data-index="{{index}}" bindtap="onItem">
+        <view class="badge badge-image"><text class="badge-text-label">{{item.badge}}</text></view>
+        <view class="row-main">
+          <text class="row-name {{item.missing ? 'missing' : ''}}">{{item.name}}</text>
+          <text class="row-meta">{{item.sourceName}} · {{item.progressText}}</text>
+          <view class="bar"><view class="bar-fill" style="width: {{item.progressWidth}}%;"></view></view>
+        </view>
+        <view class="row-action" catchtap="onMore" data-index="{{index}}">
+          <text class="row-action-text">⋯</text>
+        </view>
+      </view>
+
+      <view class="empty" wx:if="{{items.length === 0}}">
+        <text class="empty-title">书架还是空的</text>
+        <text class="empty-text">在文件页打开一本小说、一份 PDF 或一个漫画目录，进度就会出现在这里</text>
+        <view class="actions">
+          <view class="chip chip-on" bindtap="goFiles"><text class="chip-on-text">去文件页</text></view>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="hintbar">
+      <text class="hint">A 接着上次的位置看</text>
+      <text class="hint">⋯ 移出书架</text>
+      <text class="hint">只记进度，不动文件</text>
+    </view>
+  </view>
+</view>

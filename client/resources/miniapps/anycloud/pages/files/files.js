@@ -342,6 +342,7 @@ Page({
       url: '/pages/search/search?sourceId=' + encodeURIComponent(this.data.sourceId)
     });
   },
+  goShelf() { wx.navigateTo({ url: '/pages/shelf/shelf' }); },
 
   retry() {
     this.load(this.data.path);

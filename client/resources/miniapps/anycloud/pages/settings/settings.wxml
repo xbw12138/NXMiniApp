@@ -90,6 +90,20 @@
           <text class="row-meta">读取下载目录里的 anycloud-backup-*.json</text>
         </view>
       </view>
+      <view class="row" bindtap="openShelf">
+        <view class="badge badge-text"><text class="badge-text-label">书架</text></view>
+        <view class="row-main">
+          <text class="row-name">书架 · 阅读进度</text>
+          <text class="row-meta">把漫画、小说与 PDF 的阅读位置集中起来续读</text>
+        </view>
+      </view>
+      <view class="row" bindtap="openShots">
+        <view class="badge badge-image"><text class="badge-text-label">截图</text></view>
+        <view class="row-main">
+          <text class="row-name">截图浏览</text>
+          <text class="row-meta">查看 Switch 截图（Nintendo/Album），支持删除</text>
+        </view>
+      </view>
       <view class="row" bindtap="openLive">
         <view class="badge badge-audio"><text class="badge-text-label">直播</text></view>
         <view class="row-main">

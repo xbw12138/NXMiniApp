@@ -17,6 +17,9 @@
         <text class="subtitle">{{timeText}}  ·  {{statusText}}</text>
       </view>
       <view class="actions">
+        <view class="chip {{autoNext ? 'chip-on' : ''}}" bindtap="toggleAutoNext">
+          <text class="chip-text {{autoNext ? 'chip-on-text' : ''}}">连播{{autoNext ? '开' : '关'}}</text>
+        </view>
         <view class="chip" bindtap="toggleFullscreen"><text class="chip-text">全屏</text></view>
         <view class="chip chip-warn" bindtap="onBack"><text class="chip-text">返回</text></view>
       </view>

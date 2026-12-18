@@ -1,0 +1,52 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">截图</text>
+    <view class="nav-item nav-on"><text class="nav-text nav-on-text">截图浏览</text></view>
+    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回</text></view>
+    <view class="side-foot">
+      <text class="side-hint">共 {{total}} 张</text>
+      <text class="side-hint">来自 Nintendo/Album</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">截图浏览</text>
+        <text class="subtitle">{{preview ? previewName : errMsg || (total + ' 张截图')}}</text>
+      </view>
+      <view class="actions">
+        <block wx:if="{{preview}}">
+          <view class="chip" bindtap="stepPreview" data-delta="-1"><text class="chip-text">上一张</text></view>
+          <view class="chip" bindtap="stepPreview" data-delta="1"><text class="chip-text">下一张</text></view>
+          <view class="chip chip-warn" bindtap="deletePreview"><text class="chip-text">删除</text></view>
+          <view class="chip chip-on" bindtap="closePreview"><text class="chip-on-text">关闭预览</text></view>
+        </block>
+      </view>
+    </view>
+
+    <view wx:if="{{preview}}" class="stage">
+      <image class="shot-big" src="{{preview}}" mode="aspectFit"/>
+    </view>
+
+    <scroll-view wx:else class="scroll" scroll-y="{{true}}">
+      <view wx:for="{{rows}}" wx:key="index" class="shot-row">
+        <view wx:for="{{item.items}}" wx:for-item="cell" wx:key="path"
+              class="shot-cell" data-index="{{item.index + index}}" bindtap="openPreview">
+          <image class="shot-thumb" src="{{cell.src}}" mode="aspectFill"/>
+        </view>
+      </view>
+      <view class="empty" wx:if="{{total === 0}}">
+        <text class="empty-title">没有找到截图</text>
+        <text class="empty-text">先在 Switch 上截几张图，再回来刷新</text>
+      </view>
+    </scroll-view>
+
+    <view class="hintbar">
+      <text class="hint">A 查看</text>
+      <text class="hint">B 返回</text>
+      <text class="hint">预览时可左右切换</text>
+    </view>
+  </view>
+</view>

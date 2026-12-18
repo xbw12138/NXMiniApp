@@ -27,7 +27,8 @@ Page({
     volumeText: '音量 100',
     audioOpen: false,
     audioTracks: [],
-    isAudio: false
+    isAudio: false,
+    autoNext: true
   },
 
   onLoad(query) {
@@ -58,6 +59,7 @@ Page({
       displayName: name.length > 42 ? name.slice(0, 42) + '…' : name,
       kind: kind,
       isAudio: kind === 'audio',
+      autoNext: app.settings().autoNext !== false,
       initialTime: start,
       statusText: start > 0 ? '从 ' + app.fmtClock(start) + ' 继续播放' : '正在准备播放…'
     });
@@ -132,6 +134,40 @@ Page({
       sourceId: this.data.sourceId, sourceName: this.data.sourceName,
       path: this.data.path, name: this.data.name, kind: this.data.kind, pos: 0, dur: this._dur || 0
     });
+    if (this.data.autoNext && this.data.kind === 'video') this.playNext();
+  },
+
+  // 自动连播：同目录下一个视频，找不到就停在结尾
+  playNext() {
+    var app = getApp();
+    var self = this;
+    var source = app.sourceById(this.data.sourceId);
+    if (!source) return;
+    this.setData({ statusText: '正在找下一集…' });
+    app.nextVideo(source, this.data.path).then(function (next) {
+      if (!next) {
+        self.setData({ statusText: '已经是最后一个视频' });
+        return;
+      }
+      app.toast('即将播放：' + next.name);
+      wx.redirectTo({
+        url: '/pages/player/player?sourceId=' + encodeURIComponent(source.id) +
+          '&path=' + encodeURIComponent(next.path) +
+          '&name=' + encodeURIComponent(next.name) +
+          '&kind=' + encodeURIComponent(next.kind) +
+          '&size=' + (next.size || 0)
+      });
+    }).catch(function () {
+      self.setData({ statusText: '' });
+    });
+  },
+
+  toggleAutoNext() {
+    var app = getApp();
+    var next = !this.data.autoNext;
+    this.setData({ autoNext: next });
+    app.patchSettings({ autoNext: next });
+    app.toast(next ? '已开启连播' : '已关闭连播');
   },
 
   onError(e) {

@@ -15,7 +15,7 @@
 
 App({
   globalData: {
-    version: '1.1.0',
+    version: '1.2.0',
     // 默认下载目录：SD 卡根下的 AnyCloud（wx.nx.storage 用 / 开头，不带 sdmc:）
     defaultDownloadDir: '/AnyCloud',
     // 分片大小：一次 Range 请求读 1MB，兼顾内存与进度粒度
@@ -396,6 +396,57 @@ App({
 
   clearReading() {
     this.write('ac.reading', {});
+  },
+
+  removeReading(sourceId, path) {
+    var map = this.readingMap();
+    var key = this.recKey(sourceId, path);
+    if (map[key] === undefined) return;
+    delete map[key];
+    this.write('ac.reading', map);
+  },
+
+  // 书架：把阅读进度记录摊平成一条条可续读的书
+  shelfList() {
+    var map = this.readingMap();
+    var out = [];
+    for (var key in map) {
+      if (!Object.prototype.hasOwnProperty.call(map, key)) continue;
+      var rec = map[key] || {};
+      var bar = key.indexOf('|');
+      if (bar < 0) continue;
+      var sourceId = key.slice(0, bar);
+      var path = key.slice(bar + 1);
+      var src = this.sourceById(sourceId);
+      var count = Number(rec.count) || 0;
+      var index = Number(rec.index) || 0;
+      var page = Number(rec.page) || 0;
+      var progressText = '';
+      if (rec.kind === 'image') {
+        progressText = count > 0 ? ('第 ' + (index + 1) + ' / ' + count + ' 张') : '未开始';
+      } else {
+        progressText = count > 0 ? ('第 ' + (page + 1) + ' / ' + count + ' 页') : '未开始';
+      }
+      var percent = 0;
+      if (count > 0) {
+        var done = rec.kind === 'image' ? index : page;
+        percent = Math.min(100, Math.round((done / count) * 100));
+      }
+      out.push({
+        sourceId: sourceId,
+        path: path,
+        name: this.baseName(path),
+        kind: rec.kind || 'file',
+        sourceName: src ? (src.name || this.sourceTypeLabel(src.type)) : '数据源已删除',
+        missing: !src,
+        progressText: progressText,
+        progressWidth: percent,
+        at: Number(rec.at) || 0,
+        badge: rec.kind === 'image' ? '图' : (rec.kind === 'pdf' ? 'PDF' : '文')
+      });
+    }
+    out.sort(function (a, b) { return b.at - a.at; });
+    return out;
   },
 
   // ==================== 配置备份 ====================
@@ -1619,6 +1670,27 @@ App({
     };
     walk(root, 1);
     return Promise.resolve(out);
+  },
+
+  // ==================== 连播 ====================
+
+  // 同目录里按当前排序找下一个视频，播完自动接上（剧集 / 番剧常用）
+  nextVideo(source, path) {
+    var self = this;
+    var dir = this.parentPath(path);
+    return this.listDir(source, dir).then(function (raw) {
+      var items = self.decorate(raw);
+      var videos = [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].kind === 'video') videos.push(items[i]);
+      }
+      for (var j = 0; j < videos.length; j++) {
+        if (videos[j].path === path) {
+          return (j + 1 < videos.length) ? videos[j + 1] : null;
+        }
+      }
+      return null;
+    });
   },
 
   // ==================== 直播（IPTV） ====================

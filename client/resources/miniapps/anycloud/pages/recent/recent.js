@@ -150,6 +150,7 @@ Page({
   },
 
   goFiles() { wx.switchTab({ url: '/pages/files/files' }); },
+  goShelf() { wx.navigateTo({ url: '/pages/shelf/shelf' }); },
   goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); },
   goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); }
 });

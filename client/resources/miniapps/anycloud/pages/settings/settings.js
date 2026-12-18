@@ -191,6 +191,8 @@ Page({
 
   openLogs() { wx.navigateTo({ url: '/pages/logs/logs' }); },
   openLive() { wx.navigateTo({ url: '/pages/live/live' }); },
+  openShelf() { wx.navigateTo({ url: '/pages/shelf/shelf' }); },
+  openShots() { wx.navigateTo({ url: '/pages/shot/shot' }); },
 
   about() {
     var app = getApp();
@@ -200,7 +202,10 @@ Page({
       '· 在线播放：MPV 解码，支持续播、音轨、外挂字幕、倍速\n' +
       '· 传输：分片 Range 下载，支持暂停与断点续传\n' +
       '· 阅读：图片 / 文本 / PDF（按页渲染）\n' +
-      '· 记录：最近播放与收藏跨数据源聚合\n\n' +
+      '· 记录：最近播放、收藏与书架（阅读进度）跨数据源聚合\n' +
+      '· 搜索：云端网盘按文件名全局搜索\n' +
+      '· 直播：m3u 播放列表按分组浏览频道\n' +
+      '· 其他：截图浏览、配置备份导出 / 恢复\n\n' +
       'LB + RB 可打开容器调试面板查看 JS 日志。');
   },
 
