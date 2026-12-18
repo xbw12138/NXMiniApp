@@ -424,6 +424,32 @@ const dir = sd.root() + '/switch';
 sd.list(dir).forEach(f => console.log(f.name, f.isDir ? 'dir' : f.size));
 console.log('剩余空间', sd.space(dir).free);</code></pre>
 
+    <h2 id="proxy">本地 HTTP 代理</h2>
+    <p>
+      播放器需要「带自定义 header、透传 Range」的地址时，可以先起一个只监听
+      <code>127.0.0.1</code> 的 HTTP 代理，再把代理地址交给 <code>&lt;video&gt;</code>：
+    </p>
+<pre><code>wx.nx.proxy.start(0);                 // 0 = 由系统分配端口，返回实际端口
+wx.nx.proxy.setHeaders({ cookie: 'xxx', 'user-agent': 'xxx' });
+const url = wx.nx.proxy.url('https://example.com/movie.mkv');
+this.setData({ videoUrl: url });      // &lt;video src="{{videoUrl}}" /&gt;
+wx.nx.proxy.stop();</code></pre>
+    <table>
+      <thead><tr><th>接口</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>wx.nx.proxy.start(port)</code></td><td>启动监听，返回实际端口；返回 0 表示失败。传 0 由系统分配</td></tr>
+        <tr><td><code>wx.nx.proxy.url(target, headers)</code></td><td>生成 <code>http://127.0.0.1:&lt;port&gt;/proxy?url=...</code>，target 与 headers 都会 URL 编码</td></tr>
+        <tr><td><code>wx.nx.proxy.setHeaders(obj)</code></td><td>追加到所有转发请求，如 Cookie / User-Agent / Referer</td></tr>
+        <tr><td><code>wx.nx.proxy.port()</code> / <code>stop()</code></td><td>查询当前端口 / 停止监听</td></tr>
+      </tbody>
+    </table>
+    <p>
+      转发行为：透传 <code>Range</code> 与 <code>Content-Range</code>，自动补
+      <code>Accept-Ranges: bytes</code> 以支持拖动；上游使用 chunked 时按 EOF 结束响应；
+      待发队列满时会阻塞上游下载形成背压，不会把整个文件读进内存。HTTPS 使用 romfs 里的
+      CA 证书校验。
+    </p>
+
     <h2 id="device">设备与事件</h2>
     <table>
       <thead><tr><th>接口</th><th>说明</th></tr></thead>

@@ -3,6 +3,7 @@
 //
 
 #include "miniapp/js_runtime.hpp"
+#include "miniapp/http_proxy.hpp"
 
 #include <quickjs.h>
 #include <mongoose.h>
@@ -3006,6 +3007,67 @@ struct RuntimeBridge {
             const std::string output =
                 runtime->host->renderPdfPage(path, pageIndex, maxWidth, baseDir);
             return JS_NewString(ctx, output.c_str());
+        }
+        return JS_UNDEFINED;
+    }
+
+    static void parseHeaderObject(JSContext* ctx, JSValueConst value,
+                                  std::map<std::string, std::string>& out) {
+        if (!JS_IsObject(value)) return;
+        JSPropertyEnum* props = nullptr;
+        uint32_t count = 0;
+        if (JS_GetOwnPropertyNames(ctx, &props, &count, value,
+                                   JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) != 0) {
+            return;
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            JSValue propValue = JS_GetProperty(ctx, value, props[i].atom);
+            if (JS_IsString(propValue)) {
+                JSValue name = JS_AtomToString(ctx, props[i].atom);
+                out[toStd(ctx, name)] = toStd(ctx, propValue);
+                JS_FreeValue(ctx, name);
+            }
+            JS_FreeValue(ctx, propValue);
+            JS_FreeAtom(ctx, props[i].atom);
+        }
+        js_free(ctx, props);
+    }
+
+    static JSValue wxProxyCall(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                               int, JSValue* data) {
+        const std::string op = toStd(ctx, data[0]);
+        auto& proxy = HttpProxy::instance();
+        if (op == "start") {
+            int port = 0;
+            if (argc > 0) {
+                if (JS_IsNumber(argv[0])) {
+                    port = static_cast<int>(numberArg(ctx, argv[0], 0.0));
+                } else if (JS_IsObject(argv[0])) {
+                    JSValue portValue = JS_GetPropertyStr(ctx, argv[0], "port");
+                    port = static_cast<int>(numberArg(ctx, portValue, 0.0));
+                    JS_FreeValue(ctx, portValue);
+                }
+            }
+            return JS_NewInt32(ctx, proxy.start(port));
+        }
+        if (op == "stop") {
+            proxy.stop();
+            return JS_UNDEFINED;
+        }
+        if (op == "port") {
+            return JS_NewInt32(ctx, proxy.port());
+        }
+        if (op == "setHeaders") {
+            std::map<std::string, std::string> headers;
+            parseHeaderObject(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, headers);
+            proxy.setHeaders(headers);
+            return JS_UNDEFINED;
+        }
+        if (op == "url") {
+            const std::string target = argc > 0 ? stringArg(ctx, argv[0]) : std::string();
+            std::map<std::string, std::string> headers;
+            parseHeaderObject(ctx, argc > 1 ? argv[1] : JS_UNDEFINED, headers);
+            return JS_NewString(ctx, proxy.proxyUrl(target, headers).c_str());
         }
         return JS_UNDEFINED;
     }
@@ -6199,6 +6261,20 @@ void JsRuntime::installWx() {
         }
     }
     JS_SetPropertyStr(context, nxNamespace, "pdf", pdfNamespace);
+
+    // wx.nx.proxy：本地 HTTP 代理，给 mpv 提供可注入 header、透传 Range 的播放地址。
+    JSValue proxyNamespace = JS_NewObject(context);
+    {
+        static const char* kProxyOps[] = {"start", "stop", "port", "setHeaders", "url"};
+        for (const char* op : kProxyOps) {
+            JSValue entryData[1] = {JS_NewString(context, op)};
+            JS_SetPropertyStr(
+                context, proxyNamespace, op,
+                JS_NewCFunctionData(context, RuntimeBridge::wxProxyCall, 2, 0, 1, entryData));
+            JS_FreeValue(context, entryData[0]);
+        }
+    }
+    JS_SetPropertyStr(context, nxNamespace, "proxy", proxyNamespace);
 
     JS_SetPropertyStr(context, wx, "nx", nxNamespace);
 

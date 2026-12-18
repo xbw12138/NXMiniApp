@@ -20,6 +20,7 @@ nxkit_add_app(miniapp
         source/main.cpp
         source/miniapp_activity.cpp
         source/miniapp_view.cpp
+        source/http_proxy.cpp
         source/layout.cpp
         source/wxml_parser.cpp
         source/wxss.cpp
