@@ -110,6 +110,15 @@ Page({
   showFeatures() { wx.navigateTo({ url: '/pages/features/features' }); },
   showControls() { wx.navigateTo({ url: '/pages/guide/guide' }); },
 
+  // L / R 切栏目
+  onKeyDown(e) {
+    var key = (e && e.key) || '';
+    if (key === 'lb' || key === 'rb') {
+      return getApp().switchTabBy('settings', key === 'rb' ? 1 : -1);
+    }
+    return false;
+  },
+
   goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },
   // 当前页自己的标签也要能接收焦点，避免从内容按上时跳到隔壁标签
   onTabSelf() {},

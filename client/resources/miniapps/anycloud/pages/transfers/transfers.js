@@ -130,6 +130,9 @@ Page({
   // Y 进入 / 退出多选（原版同款）
   onKeyDown(e) {
     var key = (e && e.key) || '';
+    if (key === 'lb' || key === 'rb') {
+      return getApp().switchTabBy('transfers', key === 'rb' ? 1 : -1);
+    }
     if (key === 'y') {
       this.toggleSelecting();
       return true;

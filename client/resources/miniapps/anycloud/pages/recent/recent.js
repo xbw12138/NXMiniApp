@@ -170,6 +170,15 @@ Page({
     this.reload();
   },
 
+  // L / R 切栏目（收藏也算最近栏目）
+  onKeyDown(e) {
+    var key = (e && e.key) || '';
+    if (key === 'lb' || key === 'rb') {
+      return getApp().switchTabBy('recent', key === 'rb' ? 1 : -1);
+    }
+    return false;
+  },
+
   // 顶栏右侧的数据源胶囊：原版点开是数据源切换菜单
   onProviderTap() {
     var app = getApp();

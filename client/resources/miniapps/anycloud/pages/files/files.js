@@ -181,6 +181,9 @@ Page({
   // 页面级按键：Y 切换排序，B 返回上一级目录（根目录再交回容器）
   onKeyDown(e) {
     var key = (e && e.key) || '';
+    if (key === 'lb' || key === 'rb') {
+      return getApp().switchTabBy('files', key === 'rb' ? 1 : -1);
+    }
     if (key === 'y') {
       this.toggleSort();
       return true;

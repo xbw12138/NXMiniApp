@@ -809,11 +809,23 @@ MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
         }
         return false;
     };
-    this->registerAction("调试", brls::BUTTON_LB, [debugCombo](brls::View*) {
-        return debugCombo(true);
+    // L / R：先派发给页面（切栏目）；页面不消费时再当作调试组合键的一半。
+    // 另一个肩键已经按住时直接按组合键处理，避免调试面板被页面吃掉。
+    auto bumper = [this, debugCombo](bool left) {
+        if (this->isDpadHeld(left ? brls::BUTTON_RB : brls::BUTTON_LB))
+            return debugCombo(left);
+        if (this->dispatchKeyToPage(left ? "lb" : "rb")) {
+            debugLastLeft = 0.0;
+            debugLastRight = 0.0;
+            return true;
+        }
+        return debugCombo(left);
+    };
+    this->registerAction("上一栏目", brls::BUTTON_LB, [bumper](brls::View*) {
+        return bumper(true);
     });
-    this->registerAction("调试", brls::BUTTON_RB, [debugCombo](brls::View*) {
-        return debugCombo(false);
+    this->registerAction("下一栏目", brls::BUTTON_RB, [bumper](brls::View*) {
+        return bumper(false);
     });
     this->registerAction("清空调试日志", brls::BUTTON_X, [this](brls::View*) {
         if (!debugVisible) return false;

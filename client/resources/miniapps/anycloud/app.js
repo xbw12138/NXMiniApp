@@ -2172,6 +2172,28 @@ App({
     return map[type] || '数据源';
   },
 
+  // ---------- 顶部栏目切换（L / R 键） ----------
+
+  TAB_ORDER: ['recent', 'files', 'transfers', 'settings'],
+
+  tabUrl(tab) {
+    return tab === 'recent' ? '/pages/recent/recent'
+      : (tab === 'files' ? '/pages/files/files'
+        : (tab === 'transfers' ? '/pages/transfers/transfers'
+          : (tab === 'settings' ? '/pages/settings/settings' : '')));
+  },
+
+  switchTabBy(current, dir) {
+    var order = this.TAB_ORDER;
+    var index = order.indexOf(current);
+    if (index < 0) return false;
+    var next = (index + dir + order.length) % order.length;
+    var url = this.tabUrl(order[next]);
+    if (!url) return false;
+    wx.switchTab({ url: url });
+    return true;
+  },
+
   // ---------- id 映射表 ----------
 
   idMap(sourceId) {
