@@ -1,12 +1,15 @@
-// 最近页：聚合所有数据源的播放记录与收藏，支持一键续播。
+// 最近页：对齐原版的三段式内容（视频 / 专辑 / 书架），收藏是同一套海报墙的另一种数据。
 
 Page({
   data: {
     tab: 'recent',
     mode: 'recent',
-    items: [],
-    watching: [],
-    subtitle: '',
+    section: 'video',
+    gridRows: [],
+    countText: '',
+    providerText: '',
+    emptyTitle: '',
+    emptyText: '',
     hasSources: false
   },
 
@@ -25,97 +28,116 @@ Page({
     this.reload();
   },
 
+  currentEntries() {
+    var app = getApp();
+    if (this.data.mode === 'fav') return app.favorites();
+    if (this.data.section === 'book') return app.shelfList();
+    var kind = this.data.section === 'album' ? 'audio' : 'video';
+    var recents = app.recents();
+    var out = [];
+    for (var i = 0; i < recents.length; i++) {
+      var e = recents[i];
+      var k = e.kind || app.kindOf(e.name || e.path);
+      if (k === kind) out.push(e);
+    }
+    return out;
+  },
+
   reload() {
     var app = getApp();
     var sources = app.sources();
-    var mode = this.data.mode;    var raw = mode === 'fav' ? app.favorites() : app.recents();
+    var raw = this.currentEntries();
     var items = [];
-    var watching = [];
     for (var i = 0; i < raw.length; i++) {
       var e = raw[i];
       var src = app.sourceById(e.sourceId);
       var kind = e.kind || app.kindOf(e.name || e.path);
+      var name = e.name || app.baseName(e.path);
       var meta = [];
       if (e.sourceName || (src && src.name)) meta.push(e.sourceName || src.name);
-      meta.push(app.kindLabel(kind));
-      if (mode === 'fav') {
-        meta.push(app.fmtTime(e.at) || '');
-      } else if (e.dur > 0 && e.pos > 0) {
-        meta.push(app.fmtClock(e.pos) + ' / ' + app.fmtClock(e.dur));
-      } else if (e.size) {
-        meta.push(app.fmtSize(e.size));
+      if (this.data.mode === 'fav') {
+        meta.push(app.kindLabel(kind));
+        if (e.at) meta.push(app.fmtDate(e.at));
+      } else if (this.data.section === 'book') {
+        meta.push(e.progressText || '未开始');
+      } else {
+        meta.push(app.kindLabel(kind));
+        if (e.size) meta.push(app.fmtSize(e.size));
+        else if (e.dur > 0 && e.pos > 0) meta.push(app.fmtClock(e.pos) + ' / ' + app.fmtClock(e.dur));
+        if (e.at) meta.push(app.fmtDate(e.at));
       }
-      if (mode === 'recent' && e.at) meta.push(app.fmtTime(e.at));
-      var entry = {
-        index: i,
+      items.push({
         sourceId: e.sourceId,
-        sourceName: e.sourceName || (src ? src.name : ''),
         path: e.path,
-        name: e.name || app.baseName(e.path),
+        name: name,
+        cardName: name.length > 14 ? name.slice(0, 14) + '…' : name,
         kind: kind,
-        badge: app.kindLabel(kind),
-        size: e.size || 0,
-        pos: e.pos || 0,
-        dur: e.dur || 0,
-        missing: !src,
+        glyph: app.kindGlyph(kind),
+        srcName: e.sourceName || (src ? src.name : '本地'),
         metaText: meta.join('  ·  '),
-        progressText: '',
-        progressWidth: 0
-      };
-      if (!entry.missing && mode === 'recent' && e.dur > 0 && e.pos > 0) {
-        var percent = Math.min(100, Math.round((e.pos / e.dur) * 100));
-        entry.progressText = percent + '%';
-        entry.progressWidth = percent;
-        if (kind === 'video' || kind === 'audio') watching.push(entry);
-      }
-      items.push(entry);
+        missing: !src
+      });
     }
-    // 继续观看最多显示 4 条，避免和下面的完整列表重复太多
-    if (watching.length > 4) watching = watching.slice(0, 4);
+
+    var rows = [];
+    for (var k = 0; k < items.length; k += 4) {
+      rows.push({ index: k, items: items.slice(k, k + 4) });
+    }
+
     var def = app.sourceById(app.defaultSourceId());
+    var emptyTitle = '还没有播放记录';
+    var emptyText = '去全部文件里挑一段视频开始播放吧';
+    if (this.data.mode === 'fav') {
+      emptyTitle = '还没有收藏';
+      emptyText = '在文件页按条目右侧的 ⋯ 收藏影片或书';
+    } else if (this.data.section === 'album') {
+      emptyTitle = '还没有专辑';
+      emptyText = '播放过的音频会按专辑出现在这里';
+    } else if (this.data.section === 'book') {
+      emptyTitle = '书架还是空的';
+      emptyText = '打开漫画、小说或 PDF 会自动记录阅读位置';
+    }
+    if (!sources.length) {
+      emptyTitle = '还没有数据源';
+      emptyText = '先到「我的」里添加云端网盘 / WebDAV / SMB';
+    }
+
     this.setData({
+      gridRows: rows,
       items: items,
-      watching: watching,
+      countText: items.length + ' 个项目',
       hasSources: sources.length > 0,
       providerText: def ? (def.name || app.sourceTypeLabel(def.type)) : '未添加数据源',
-      subtitle: (mode === 'fav' ? '收藏 ' : '最近 ') + items.length + ' 条记录'
+      emptyTitle: emptyTitle,
+      emptyText: emptyText
     });
   },
 
-  switchMode(e) {
-    var mode = e.currentTarget.dataset.mode;
-    if (mode === this.data.mode) return;
-    this.setData({ mode: mode });
+  switchSection(e) {
+    var section = e.currentTarget.dataset.section;
+    if (section === this.data.section) return;
+    this.setData({ section: section, mode: 'recent' });
     this.reload();
   },
 
-  openEntry(entry, forceStart) {
+  openEntry(entry) {
     var app = getApp();
     var source = app.sourceById(entry.sourceId);
     if (!source) {
-      app.toast('数据源已删除：' + (entry.sourceName || ''));
+      app.toast('数据源已删除');
       return;
     }
-    if (forceStart) app.removeRecent(entry.sourceId, entry.path);
-    var item = {
+    app.openItem(source, {
       name: entry.name, path: entry.path, isDir: false,
-      kind: entry.kind, size: entry.size
-    };
-    if (entry.kind === 'video' || entry.kind === 'audio') {
-      app.recordRecent({
-        sourceId: source.id, sourceName: source.name,
-        path: item.path, name: item.name, kind: item.kind, size: item.size,
-        pos: forceStart ? 0 : entry.pos, dur: entry.dur
-      });
-    }
-    app.openItem(source, item, 'recent');
+      kind: entry.kind
+    }, 'recent');
   },
 
   onItem(e) {
     var index = Number(e.currentTarget.dataset.index);
     var entry = this.data.items[index];
     if (!entry) return;
-    this.openEntry(entry, false);
+    this.openEntry(entry);
   },
 
   onMore(e) {
@@ -124,44 +146,68 @@ Page({
     var entry = this.data.items[index];
     if (!entry) return;
     var self = this;
-    var options = ['打开', '从头播放', '从列表移除'];
-    if (this.data.mode === 'fav') options = ['打开', '取消收藏'];
+    var isFav = this.data.mode === 'fav';
+    var options = isFav ? ['打开', '取消收藏'] : ['打开', '从列表移除'];
     wx.showActionSheet({
       alertText: entry.name,
       itemList: options,
       success: function (res) {
         var label = options[res.tapIndex];
-        if (label === '打开') self.openEntry(entry, false);
-        else if (label === '从头播放') self.openEntry(entry, true);
-        else if (label === '从列表移除') {
-          app.removeRecent(entry.sourceId, entry.path);
-          self.reload();
-        } else if (label === '取消收藏') {
+        if (label === '打开') self.openEntry(entry);
+        else if (label === '取消收藏') {
           app.toggleFavorite({ sourceId: entry.sourceId, path: entry.path, name: entry.name });
+          self.reload();
+        } else if (label === '从列表移除') {
+          if (self.data.section === 'book') app.removeReading(entry.sourceId, entry.path);
+          else app.removeRecent(entry.sourceId, entry.path);
           self.reload();
         }
       }
     });
   },
 
-  clearList() {
+  onRefresh() {
+    this.reload();
+  },
+
+  // 顶栏右侧的数据源胶囊：原版点开是数据源切换菜单
+  onProviderTap() {
     var app = getApp();
+    var list = app.sources();
+    if (!list.length) {
+      this.goSettings();
+      return;
+    }
+    var options = [];
+    var ids = [];
+    var defId = app.defaultSourceId();
+    for (var i = 0; i < list.length; i++) {
+      var name = list[i].name || app.sourceTypeLabel(list[i].type);
+      options.push(list[i].id === defId ? '✓ ' + name : name);
+      ids.push(list[i].id);
+    }
     var self = this;
-    var isFav = this.data.mode === 'fav';
-    app.confirm(isFav ? '清空收藏' : '清空最近播放',
-      isFav ? '确定清空全部收藏吗？' : '确定清空全部播放记录吗？', function () {
-        if (isFav) app.clearFavorites();
-        else app.clearRecents();
-        app.toast('已清空');
+    wx.showActionSheet({
+      alertText: '切换数据源',
+      itemList: options,
+      success: function (res) {
+        var src = app.sourceById(ids[res.tapIndex]);
+        if (!src) return;
+        app.setDefaultSource(src.id);
+        app.toast('已切换到 ' + (src.name || app.sourceTypeLabel(src.type)));
         self.reload();
-      });
+      }
+    });
   },
 
   goFiles() { wx.switchTab({ url: '/pages/files/files' }); },
   // 当前页自己的标签也要能接收焦点，避免从内容按上时跳到隔壁标签
   onTabSelf() {},
   goShelf() { wx.navigateTo({ url: '/pages/shelf/shelf' }); },
+  goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); },
+  goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); },
   goFavorites() {
+    getApp().write('ac.pendingMode', 'fav');
     this.setData({ mode: 'fav' });
     this.reload();
   },
@@ -183,7 +229,5 @@ Page({
     if (!url) return;
     this._switching = true;
     wx.switchTab({ url: url });
-  },
-  goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); },
-  goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); }
+  }
 });

@@ -9,55 +9,62 @@
     <view class="provider"><text class="provider-text">{{dir}}</text></view>
   </view>
 
-  <view class="main">
-    <view class="topbar">
-      <view class="top-left">
-        <text class="title">传输任务</text>
-        <text class="subtitle">{{subtitle}}</text>
-      </view>
-      <view class="actions">
-        <view class="chip chip-on" bindtap="resumeAll"><text class="chip-on-text">全部继续</text></view>
-        <view class="chip" bindtap="clearDone"><text class="chip-text">清理已完成</text></view>
-        <view class="chip" bindtap="goFiles"><text class="chip-text">去下载</text></view>
-      </view>
-    </view>
+  <view class="divider"></view>
 
-    <scroll-view class="scroll" scroll-y="{{true}}">
-      <view wx:for="{{items}}" wx:key="id" class="row" autofocus="{{index === 0}}">
-        <view class="badge {{item.status === 'done' ? 'badge-image' : 'badge-video'}}">
-          <text class="badge-text-label">{{item.percent}}%</text>
+  <scroll-view class="scroll" scroll-y="{{true}}">
+    <view class="tpage">
+      <block wx:if="{{activeCount > 0}}">
+        <view class="sec">
+          <view class="sec-mark"></view>
+          <text class="sec-title">进行中  {{activeCount}}</text>
+          <text class="sec-count">{{activeSummary}}</text>
         </view>
-        <view class="row-main">
-          <text class="row-name">{{item.name}}</text>
-          <text class="row-meta">{{item.statusText}}  ·  {{item.sizeText}}</text>
+        <view wx:for="{{active}}" wx:key="id" class="tcard"
+              data-id="{{item.id}}" data-status="{{item.status}}" bindtap="onTask" autofocus="{{index === 0}}">
+          <view class="tcard-top">
+            <text class="tname">{{item.name}}</text>
+            <text class="tpct st-{{item.color}}">{{item.percent}}%</text>
+          </view>
           <view class="bar"><view class="bar-fill" style="width: {{item.percent}}%;"></view></view>
-          <text class="row-meta">{{item.dest}}</text>
+          <view class="tmeta">
+            <view class="srcpill" wx:if="{{item.sourceName}}"><text class="srcpill-text">{{item.sourceName}}</text></view>
+            <text class="tdetail">{{item.statusText}}  ·  {{item.sizeText}}</text>
+          </view>
         </view>
-        <view wx:if="{{item.running}}" class="row-action" data-id="{{item.id}}" bindtap="onPause">
-          <text class="row-action-text">暂停</text>
-        </view>
-        <view wx:if="{{item.status === 'paused' || item.status === 'error'}}" class="row-action"
-              data-id="{{item.id}}" bindtap="onResume">
-          <text class="row-action-text">继续</text>
-        </view>
-        <view class="row-action" data-id="{{item.id}}" bindtap="onRemove">
-          <text class="row-action-text">删除</text>
-        </view>
-      </view>
+      </block>
 
-      <view class="empty" wx:if="{{items.length === 0}}">
+      <block wx:if="{{finishedCount > 0}}">
+        <view class="sec {{activeCount > 0 ? 'sec-gap' : ''}}">
+          <view class="sec-mark"></view>
+          <text class="sec-title">已结束  {{finishedCount}}</text>
+        </view>
+        <view wx:for="{{finished}}" wx:key="id" class="fcard"
+              data-id="{{item.id}}" data-status="{{item.status}}" bindtap="onTask">
+          <view class="frow">
+            <text class="dot st-{{item.color}}">●</text>
+            <text class="fname">{{item.name}}</text>
+            <text class="fstatus st-{{item.color}}">{{item.statusText}}</text>
+            <text class="chev">›</text>
+          </view>
+          <view class="fmeta">
+            <text class="tdetail {{item.status === 'error' ? 'st-err' : ''}}">{{item.metaText ? item.metaText : item.sizeText}}</text>
+          </view>
+        </view>
+      </block>
+
+      <view class="empty" wx:if="{{activeCount === 0 && finishedCount === 0}}">
         <text class="empty-title">没有传输任务</text>
-        <text class="empty-text">在文件页按 ⋯ 选择「下载到 SD 卡」</text>
+        <text class="empty-text">在文件页按条目右侧的 ⋯ 选择「下载到 SD 卡」</text>
         <view class="actions">
-          <view class="chip chip-on" bindtap="goFiles"><text class="chip-on-text">去文件页</text></view>
+          <view class="chip chip-on" bindtap="goFiles"><text class="chip-on-text">去全部文件</text></view>
         </view>
       </view>
-    </scroll-view>
-
-    <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">进入操作</text></view>
-      <view class="hint"><text class="hint-text">支持暂停与断点续传</text></view>
-      <view class="hint"><text class="hint-text">下载中的任务离开本页会自动暂停</text></view>
     </view>
+  </scroll-view>
+
+  <view class="hline"></view>
+  <view class="hintbar">
+    <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
   </view>
 </view>

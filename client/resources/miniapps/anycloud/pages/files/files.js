@@ -11,6 +11,7 @@ Page({
     items: [],
     crumbs: '',
     subtitle: '',
+    countText: '',
     loading: false,
     errMsg: '',
     panel: false,
@@ -34,6 +35,7 @@ Page({
         sourceName: '还没有数据源',
         subtitle: '先到「设置」里添加 WebDAV / SMB / 本地目录',
         items: [],
+        countText: '',
         crumbs: ''
       });
       return;
@@ -105,6 +107,7 @@ Page({
         loading: false,
         items: items,
         gridRows: self.buildGrid(items),
+        countText: items.length + ' 个项目',
         subtitle: items.length + ' 项（' + dirs + ' 个文件夹）'
       });
     }).catch(function (err) {
@@ -114,6 +117,7 @@ Page({
         loading: false,
         items: [],
         gridRows: [],
+        countText: '',
         subtitle: '读取失败',
         errMsg: msg
       });
@@ -122,18 +126,22 @@ Page({
 
   // 网格视图：容器不支持 flex-wrap，所以按 4 列提前分行
   buildGrid(items) {
+    var app = getApp();
     var rows = [];
     var cells = [];
     for (var i = 0; i < (items || []).length; i++) {
       var it = items[i];
-      // 网格卡片只有一栏宽度，长文件名先截断，避免溢出到相邻卡片
+      // 卡片只有一栏宽度，长文件名先截断，避免压到相邻卡片
       var name = it.name || '';
+      var meta = [it.typeText || ''];
+      if (!it.isDir && it.size > 0) meta.push(app.fmtSize(it.size));
+      if (it.dateText) meta.push(it.dateText);
       cells.push({
         name: it.name,
-        cardName: name.length > 16 ? name.slice(0, 16) + '…' : name,
-        metaText: it.metaText,
+        cardName: name.length > 14 ? name.slice(0, 14) + '…' : name,
+        metaText: meta.join('  ·  '),
         kind: it.kind,
-        badge: it.badge,
+        glyph: it.glyph,
         path: it.path
       });
     }
@@ -170,6 +178,38 @@ Page({
     if (!src) return;
     app.setDefaultSource(id);
     this.load('/', src);
+  },
+
+  // 顶栏右侧的数据源胶囊：原版点开就是数据源选择菜单
+  onProviderTap() {
+    var app = getApp();
+    var list = app.sources();
+    if (!list.length) {
+      this.goSettings();
+      return;
+    }
+    var options = [];
+    var ids = [];
+    var defId = app.defaultSourceId();
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      var name = s.name || app.sourceTypeLabel(s.type);
+      options.push(s.id === defId ? '✓ ' + name : name);
+      ids.push(s.id);
+    }
+    var self = this;
+    wx.showActionSheet({
+      alertText: '切换数据源',
+      itemList: options,
+      success: function (res) {
+        var id = ids[res.tapIndex];
+        var src = app.sourceById(id);
+        if (!src) return;
+        app.setDefaultSource(id);
+        app.toast('已切换到 ' + (src.name || app.sourceTypeLabel(src.type)));
+        self.load('/', src);
+      }
+    });
   },
 
   onItem(e) {

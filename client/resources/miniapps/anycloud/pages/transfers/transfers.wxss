@@ -1,4 +1,103 @@
-.row {
-  padding-top: 10px;
-  padding-bottom: 10px;
+/* 传输页：对齐原版（页面内边距 24/48/20/48，卡片 16 圆角） */
+
+.tpage {
+  padding: 24px 48px 20px 48px;
 }
+
+.sec-gap {
+  padding-top: 14px;
+}
+
+/* 进行中：文件名 + 21px 百分比 + 8px 进度条 + 数据源胶囊 */
+.tcard {
+  border-radius: 16px;
+  background-color: #ffffff;
+  padding: 14px 18px 14px 18px;
+  margin-bottom: 10px;
+  flex-direction: column;
+}
+
+.tcard-top {
+  flex-direction: row;
+  align-items: center;
+}
+
+.tname {
+  flex: 1;
+  font-size: 17px;
+  color: #1c1e22;
+}
+
+.tpct {
+  font-size: 21px;
+  margin-left: 12px;
+}
+
+.tmeta {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.srcpill {
+  height: 20px;
+  border-radius: 10px;
+  padding-left: 8px;
+  padding-right: 8px;
+  margin-right: 10px;
+  background-color: #f0f2f5;
+  align-items: center;
+  justify-content: center;
+}
+
+.srcpill-text {
+  font-size: 11px;
+  color: #848a94;
+}
+
+.tdetail {
+  flex: 1;
+  font-size: 12.5px;
+  color: #848a94;
+}
+
+/* 已结束：状态圆点 + 15px 名称 + 状态文字 + › */
+.fcard {
+  border-radius: 16px;
+  background-color: #ffffff;
+  padding: 10px 18px 10px 18px;
+  margin-bottom: 8px;
+  flex-direction: column;
+}
+
+.frow {
+  flex-direction: row;
+  align-items: center;
+}
+
+.dot {
+  font-size: 10px;
+  margin-right: 8px;
+}
+
+.fname {
+  flex: 1;
+  font-size: 15px;
+  color: #1c1e22;
+}
+
+.fstatus {
+  font-size: 12.5px;
+  margin-left: 12px;
+}
+
+.fmeta {
+  flex-direction: row;
+  margin-top: 3px;
+  padding-left: 18px;
+}
+
+.st-run { color: #14be8c; }
+.st-done { color: #48c784; }
+.st-err { color: #ec6060; }
+.st-wait { color: #848a94; }

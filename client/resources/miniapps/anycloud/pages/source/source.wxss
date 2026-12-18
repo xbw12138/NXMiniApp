@@ -1,7 +1,12 @@
 .panel {
   flex-direction: column;
+  margin: 0 40px 12px 40px;
 }
 
 .form-row {
   margin-bottom: 12px;
+}
+
+.srcact {
+  padding: 6px 40px 12px 40px;
 }

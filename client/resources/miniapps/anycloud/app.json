@@ -5,6 +5,8 @@
     "pages/search/search",
     "pages/transfers/transfers",
     "pages/settings/settings",
+    "pages/config/config",
+    "pages/about/about",
     "pages/player/player",
     "pages/viewer/viewer",
     "pages/source/source",
@@ -15,17 +17,17 @@
     "pages/logs/logs"
   ],
   "window": {
-    "backgroundColor": "#0b0e12",
+    "backgroundColor": "#f7f8fa",
     "navigationBarTitleText": "AnyCloud"
   },
   "tabBar": {
-    "color": "#8c97a5",
-    "selectedColor": "#3ea0ff",
+    "color": "#848a94",
+    "selectedColor": "#14be8c",
     "list": [
       { "pagePath": "pages/recent/recent", "text": "最近" },
-      { "pagePath": "pages/files/files", "text": "文件" },
+      { "pagePath": "pages/files/files", "text": "全部文件" },
       { "pagePath": "pages/transfers/transfers", "text": "传输" },
-      { "pagePath": "pages/settings/settings", "text": "设置" }
+      { "pagePath": "pages/settings/settings", "text": "我的" }
     ]
   }
 }

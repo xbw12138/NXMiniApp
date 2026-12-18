@@ -1,17 +1,18 @@
-/* AnyCloud 全局样式：对齐原版 AnyCloud（Switch 原生）
+/* AnyCloud 全局样式：1:1 对齐原版 AnyCloud（Switch 原生 / borealis）
  *
- * 原版是「白底 + 薄荷绿强调」的亮色扁平风格（截图为证）：
- *   页面白 #FFFFFF、卡片白底细边 #E8EAED、正文近黑 #202325、
- *   次要文字 #8C95A2、强调色 #3CDCAA（选中胶囊实心 + 白字）。
- * 版面按原版尺寸：顶部胶囊标签栏高 72、左右留白 35、
- * 卡片圆角 12、列表行高约 72。
+ * 取自原版源码与实机截图的实际数值：
+ *   画布 #F7F8FA、卡片 #FFFFFF、次级面 #F0F2F5、分隔线 #EBEBEB、
+ *   正文 #1C1E22、次要文字 #848A94、强调色 #14BE8C。
+ *   顶栏高 72（内边距 18/56/4/56、标签 40 高 20 圆角、字号 17）；
+ *   海报卡封面 124、卡片圆角 18、文字区 12/16/14/16、标题 18、元信息 12；
+ *   列表行 56 缩略图 + 标题 21 + 元信息 14。
  */
 
 .page {
   width: 1280px;
   height: 720px;
   flex-direction: column;
-  background-color: #ffffff;
+  background-color: #f7f8fa;
 }
 
 /* ---------- 顶部标签栏 ---------- */
@@ -21,30 +22,42 @@
   align-items: center;
   width: 100%;
   height: 72px;
-  padding-left: 35px;
-  padding-right: 35px;
-  background-color: #ffffff;
-  border-bottom: 1px solid #e8eaed;
+  padding: 18px 56px 4px 56px;
+  background-color: #f7f8fa;
+}
+
+/* 容器不支持 border-bottom，分隔线用 1px 视图画 */
+.divider {
+  width: 100%;
+  height: 1px;
+  background-color: #ebebeb;
+}
+
+.hline {
+  height: 1px;
+  margin-left: 40px;
+  margin-right: 40px;
+  background-color: #e4e6ea;
 }
 
 .tab-item {
   height: 40px;
   border-radius: 20px;
-  padding-left: 20px;
-  padding-right: 20px;
-  margin-right: 8px;
+  padding-left: 22px;
+  padding-right: 22px;
+  margin-right: 6px;
   flex-direction: row;
   align-items: center;
   justify-content: center;
 }
 
 .tab-text {
-  font-size: 18px;
-  color: #202325;
+  font-size: 17px;
+  color: #1c1e22;
 }
 
 .tab-on {
-  background-color: #3cdcaa;
+  background-color: #14be8c;
 }
 
 .tab-on-text {
@@ -56,81 +69,105 @@
   flex: 1;
 }
 
+/* 顶栏右端的数据源胶囊：只读展示，点按切换数据源 */
 .provider {
   height: 34px;
   border-radius: 17px;
   padding-left: 16px;
   padding-right: 16px;
-  background-color: #f2f4f6;
+  background-color: #f0f2f5;
   align-items: center;
   justify-content: center;
 }
 
 .provider-text {
   font-size: 14px;
-  color: #8c95a2;
+  color: #848a94;
 }
 
-/* ---------- 子页面顶栏 ---------- */
+/* ---------- 页面头部：面包屑 + 计数 + 无底色图标按钮 ---------- */
 
-.sidebar {
+.head {
   flex-direction: row;
   align-items: center;
   width: 100%;
-  height: 64px;
-  padding-left: 35px;
-  padding-right: 35px;
-  background-color: #ffffff;
-  border-bottom: 1px solid #e8eaed;
+  padding: 14px 40px 10px 40px;
 }
 
-.brand {
-  font-size: 18px;
-  color: #202325;
-  font-weight: bold;
+.crumb {
+  flex: 1;
+  font-size: 16px;
+  color: #848a94;
 }
 
-.brand-sub {
+.count {
   font-size: 13px;
-  color: #8c95a2;
-  margin-left: 10px;
+  color: #848a94;
+  margin-left: 16px;
+  margin-right: 12px;
 }
 
-.nav-item {
+/* 原版是 24px 的纯图标按钮，这里用无底色字形近似 */
+.ico {
   height: 34px;
-  border-radius: 17px;
-  padding-left: 16px;
-  padding-right: 16px;
+  padding-left: 9px;
+  padding-right: 9px;
   margin-left: 6px;
-  flex-direction: row;
   align-items: center;
+  justify-content: center;
 }
 
-.nav-on {
-  background-color: #f2f4f6;
-}
-
-.nav-text {
-  font-size: 14px;
+.ico-text {
+  font-size: 21px;
   color: #4a4f55;
 }
 
-.nav-on-text {
-  color: #22b98c;
-  font-weight: bold;
+/* 文字型工具按钮（搜索 / 上传这类没有对应字形的） */
+.ico-word {
+  height: 34px;
+  padding-left: 10px;
+  padding-right: 10px;
+  margin-left: 4px;
+  align-items: center;
+  justify-content: center;
 }
 
-.side-foot {
-  flex: 1;
+.ico-word-text {
+  font-size: 14px;
+  color: #848a94;
+}
+
+/* ---------- 二级胶囊（最近页副标签 / 筛选） ---------- */
+
+.subbar {
   flex-direction: row;
   align-items: center;
-  justify-content: flex-end;
+  width: 100%;
+  padding: 6px 48px 10px 48px;
 }
 
-.side-hint {
-  font-size: 13px;
-  color: #8c95a2;
-  margin-left: 16px;
+.subtab {
+  height: 32px;
+  border-radius: 16px;
+  padding-left: 18px;
+  padding-right: 18px;
+  margin-right: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.subtab-text {
+  font-size: 14px;
+  color: #848a94;
+}
+
+.subtab-on {
+  background-color: #f0f2f5;
+}
+
+.subtab-on-text {
+  color: #14be8c;
+  font-weight: bold;
 }
 
 /* ---------- 内容区 ---------- */
@@ -138,183 +175,189 @@
 .main {
   flex: 1;
   flex-direction: column;
-  padding: 16px 35px 10px 35px;
 }
 
-.topbar {
-  flex-direction: row;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.top-left {
+.scroll {
   flex: 1;
-  flex-direction: column;
 }
 
-/* 面包屑 / 位置行 */
-.title {
-  font-size: 16px;
-  color: #8c95a2;
+/* ---------- 海报墙（文件页 / 最近 / 收藏 共用） ---------- */
+
+.grid {
+  padding: 4px 40px 24px 40px;
 }
 
-/* 副标题：条目数、状态等 */
-.subtitle {
-  font-size: 13px;
-  color: #8c95a2;
-  margin-top: 3px;
-}
-
-.title-big {
-  font-size: 22px;
-  color: #202325;
-}
-
-.actions {
+.grid-row {
   flex-direction: row;
-  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
 }
 
-/* ---------- 胶囊按钮（工具行 / 次级筛选） ---------- */
+.card {
+  width: 289px;
+  border-radius: 18px;
+  background-color: #ffffff;
+  flex-direction: column;
+  align-items: flex-start;
+}
 
-.chip {
-  height: 34px;
-  border-radius: 17px;
-  padding-left: 16px;
-  padding-right: 16px;
-  margin-left: 8px;
-  background-color: #f2f4f6;
+.card-cover {
+  width: 289px;
+  height: 124px;
+  border-radius: 18px;
   align-items: center;
   justify-content: center;
 }
 
-.chip-text {
-  font-size: 15px;
-  color: #4a4f55;
+.cov-dir { background-color: #d9f2ec; }
+.cov-video { background-color: #ffede4; }
+.cov-audio { background-color: #f0ecff; }
+.cov-image { background-color: #e3f0ff; }
+.cov-pdf { background-color: #f2f3f4; }
+.cov-text { background-color: #f2f3f4; }
+.cov-file { background-color: #f2f3f4; }
+
+/* 类型徽标：44x44、12 圆角、纯色底 + 白色字形 */
+.card-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  align-items: center;
+  justify-content: center;
 }
 
-.chip-on {
-  background-color: #f2f4f6;
-}
+.bdg-dir { background-color: #00a676; }
+.bdg-video { background-color: #ff844c; }
+.bdg-audio { background-color: #9678ff; }
+.bdg-image { background-color: #4096ff; }
+.bdg-pdf { background-color: #8c96a2; }
+.bdg-text { background-color: #8c96a2; }
+.bdg-file { background-color: #8c96a2; }
 
-.chip-on-text {
-  font-size: 15px;
-  color: #22b98c;
+.card-glyph {
+  font-size: 18px;
+  color: #ffffff;
   font-weight: bold;
 }
 
-.chip-warn {
-  background-color: #f2f4f6;
+/* 封面左上角的数据源胶囊：绝对定位 8/8，深底白字 11 */
+.card-src {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  height: 20px;
+  border-radius: 10px;
+  padding-left: 8px;
+  padding-right: 8px;
+  background-color: #00000096;
+  align-items: center;
+  justify-content: center;
 }
 
-/* 顶栏工具按钮：原版是纯图标无底色，这里用无底色胶囊近似 */
-.chip-plain {
-  background-color: #ffffff;
-  padding-left: 10px;
-  padding-right: 10px;
+.card-src-text {
+  font-size: 11px;
+  color: #ffffff;
 }
 
-.chip-warn-text {
+.card-text {
+  width: 289px;
+  padding: 12px 16px 14px 16px;
+}
+
+.card-name {
+  font-size: 18px;
+  color: #1c1e22;
+}
+
+.card-meta {
+  font-size: 12px;
+  color: #848a94;
+  margin-top: 3px;
+}
+
+/* 卡片文字第二行：元信息 + 条目菜单入口 */
+.card-foot {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 3px;
+}
+
+.card-more {
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-more-text {
   font-size: 15px;
-  color: #e05a50;
+  color: #b7bdc4;
 }
 
-/* ---------- 列表 ---------- */
-
-.scroll {
-  flex: 1;
-  margin-bottom: 4px;
-}
+/* ---------- 单列列表行 ---------- */
 
 .row {
   flex-direction: row;
   align-items: center;
-  padding: 10px 16px 10px 14px;
-  border-radius: 12px;
+  padding: 0 24px 0 20px;
+  height: 76px;
+  border-radius: 16px;
   background-color: #ffffff;
-  border: 1px solid #e8eaed;
   margin-bottom: 8px;
+}
+
+.thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  align-items: center;
+  justify-content: center;
+  margin-right: 18px;
+}
+
+.thumb-glyph {
+  font-size: 20px;
+  color: #ffffff;
+  font-weight: bold;
 }
 
 .row-main {
   flex: 1;
   flex-direction: column;
-  margin-left: 14px;
-  margin-right: 10px;
 }
 
 .row-name {
-  font-size: 20px;
-  color: #202325;
+  font-size: 21px;
+  color: #1c1e22;
 }
 
 .row-meta {
-  font-size: 13px;
-  color: #8c95a2;
-  margin-top: 3px;
-}
-
-/* 类型图标盘：48x48 圆角方块，和原版 list 行的缩略图尺寸一致 */
-.badge {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
-  align-items: center;
-  justify-content: center;
-  background-color: #f2f4f6;
-}
-
-.badge-dir {
-  background-color: #dff3ea;
-}
-
-.badge-video {
-  background-color: #e3f5ef;
-}
-
-.badge-audio {
-  background-color: #eef0fb;
-}
-
-.badge-image {
-  background-color: #eaf4e4;
-}
-
-.badge-pdf {
-  background-color: #fdeceb;
-}
-
-.badge-text {
-  background-color: #f2f4f6;
-}
-
-.badge-text-label {
   font-size: 14px;
-  color: #22b98c;
+  color: #848a94;
+  margin-top: 4px;
 }
 
-.badge-text .badge-text-label {
-  color: #8c95a2;
+.chev {
+  font-size: 20px;
+  color: #b7bdc4;
+  margin-left: 12px;
 }
 
 .row-action {
-  min-width: 30px;
   height: 30px;
-  border-radius: 15px;
-  padding-left: 8px;
-  padding-right: 8px;
-  background-color: #f2f4f6;
+  padding-left: 10px;
+  padding-right: 10px;
   align-items: center;
   justify-content: center;
 }
 
 .row-action-text {
-  font-size: 15px;
-  color: #8c95a2;
+  font-size: 14px;
+  color: #848a94;
 }
 
 .dim {
-  color: #8c95a2;
+  color: #848a94;
 }
 
 .missing {
@@ -323,100 +366,220 @@
 
 .resume {
   font-size: 13px;
-  color: #22b98c;
+  color: #14be8c;
   margin-left: 12px;
 }
 
-/* ---------- 空状态 ---------- */
+/* ---------- 分组标题：3x14 强调竖条 + 14px 标题 ---------- */
 
-.empty {
-  height: 280px;
-  align-items: center;
-  justify-content: center;
-}
-
-.empty-title {
-  font-size: 20px;
-  color: #202325;
-}
-
-.empty-text {
-  font-size: 14px;
-  color: #8c95a2;
-  margin-top: 8px;
-}
-
-/* ---------- 底部按键提示 ---------- */
-
-.hintbar {
+.sec {
   flex-direction: row;
   align-items: center;
-  height: 36px;
-  margin-top: 4px;
+  padding: 0 4px 10px 4px;
 }
 
-.hint {
-  flex-direction: row;
-  align-items: center;
-  margin-right: 24px;
-}
-
-.hint-text {
-  font-size: 14px;
-  color: #8c95a2;
-}
-
-/* 原版底栏的按键圆牌：深底白字 */
-.key {
-  width: 22px;
-  height: 22px;
-  border-radius: 11px;
-  background-color: #3a3f45;
-  align-items: center;
-  justify-content: center;
+.sec-mark {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background-color: #14be8c;
   margin-right: 8px;
 }
 
-.key-text {
+.sec-title {
+  flex: 1;
+  font-size: 14px;
+  color: #1c1e22;
+}
+
+.sec-count {
   font-size: 12px;
+  color: #848a94;
+}
+
+/* ---------- 磁贴（我的页 / 设置行） ---------- */
+
+.tile {
+  flex-direction: row;
+  align-items: center;
+  height: 64px;
+  border-radius: 16px;
+  padding: 0 24px 0 24px;
+  background-color: #ffffff;
+}
+
+.tile-tall {
+  height: 72px;
+}
+
+.tile-col {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.tile-title {
+  font-size: 18px;
+  color: #1c1e22;
+}
+
+.tile-hint {
+  font-size: 13px;
+  color: #848a94;
+  margin-top: 2px;
+}
+
+.tile-chev {
+  font-size: 22px;
+  color: #b7bdc4;
+  margin-left: 16px;
+}
+
+.tile-gap {
+  width: 16px;
+}
+
+/* ---------- 账号卡 ---------- */
+
+.acc {
+  border-radius: 24px;
+  background-color: #ffffff;
+  padding: 28px 30px 26px 30px;
+  flex-direction: column;
+}
+
+.acc-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.avatar {
+  width: 76px;
+  height: 76px;
+  border-radius: 38px;
+  background-color: #14be8c;
+  align-items: center;
+  justify-content: center;
+  margin-right: 24px;
+}
+
+.avatar-text {
+  font-size: 30px;
   color: #ffffff;
-  font-weight: bold;
+}
+
+.acc-name {
+  font-size: 28px;
+  color: #1c1e22;
+}
+
+.acc-sub {
+  font-size: 14px;
+  color: #848a94;
+  margin-top: 4px;
+}
+
+.acc-swap {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  background-color: #f0f2f5;
+  align-items: center;
+  justify-content: center;
+  margin-left: 12px;
+}
+
+.acc-swap-text {
+  font-size: 17px;
+  color: #5b6270;
+}
+
+/* ---------- 子页面顶栏：标题 28 + 右侧操作 ---------- */
+
+.topbar {
+  flex-direction: row;
+  align-items: center;
+  padding: 26px 0 10px 0;
+}
+
+.top-left {
+  flex: 1;
+  flex-direction: column;
+}
+
+.title {
+  font-size: 16px;
+  color: #848a94;
+}
+
+.title-big {
+  font-size: 28px;
+  color: #1c1e22;
+}
+
+.subtitle {
+  font-size: 14px;
+  color: #848a94;
+  margin-top: 2px;
+}
+
+/* ---------- 子页面顶栏：标题 28 + 右侧提示 ---------- */
+
+.subhead {
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  padding: 26px 40px 10px 40px;
+}
+
+.subhead-title {
+  flex: 1;
+  font-size: 28px;
+  color: #1c1e22;
+}
+
+.subhead-hint {
+  font-size: 14px;
+  color: #848a94;
 }
 
 /* ---------- 面板 / 表单 ---------- */
 
 .panel {
-  background-color: #fafbfc;
-  border: 1px solid #e8eaed;
-  border-radius: 14px;
-  padding: 12px 14px 12px 14px;
+  background-color: #ffffff;
+  border-radius: 16px;
+  padding: 14px 20px 14px 20px;
   margin-bottom: 10px;
 }
 
 .panel-title {
-  font-size: 14px;
-  color: #8c95a2;
+  font-size: 13px;
+  color: #848a94;
   margin-bottom: 8px;
+}
+
+.section {
+  margin-bottom: 12px;
 }
 
 .section-label {
   font-size: 13px;
-  color: #8c95a2;
+  color: #848a94;
   margin-top: 4px;
   margin-bottom: 8px;
 }
 
 .bar {
-  height: 4px;
-  border-radius: 2px;
-  background-color: #eceef1;
-  margin-top: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background-color: #f0f2f5;
+  margin-top: 10px;
 }
 
 .bar-fill {
-  height: 4px;
-  border-radius: 2px;
-  background-color: #3cdcaa;
+  height: 8px;
+  border-radius: 4px;
+  background-color: #14be8c;
 }
 
 .form-row {
@@ -427,27 +590,138 @@
 
 .form-label {
   width: 150px;
-  font-size: 15px;
-  color: #8c95a2;
+  font-size: 14px;
+  color: #848a94;
 }
 
 .input {
   flex: 1;
   height: 44px;
-  background-color: #f2f4f6;
+  background-color: #f0f2f5;
   border-radius: 10px;
   padding-left: 14px;
   padding-right: 14px;
   font-size: 17px;
-  color: #202325;
+  color: #1c1e22;
 }
 
 .hint-inline {
   font-size: 13px;
-  color: #8c95a2;
+  color: #848a94;
   margin-top: 6px;
 }
 
-.section {
-  margin-bottom: 12px;
+/* ---------- 胶囊按钮（表单 / 弹层用） ---------- */
+
+.actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+.chip {
+  height: 34px;
+  border-radius: 17px;
+  padding-left: 16px;
+  padding-right: 16px;
+  margin-right: 8px;
+  background-color: #f0f2f5;
+  align-items: center;
+  justify-content: center;
+}
+
+.chip-text {
+  font-size: 14px;
+  color: #4a4f55;
+}
+
+.chip-on {
+  background-color: #14be8c;
+}
+
+.chip-on-text {
+  font-size: 14px;
+  color: #ffffff;
+  font-weight: bold;
+}
+
+/* ---------- 类型徽标（兼容旧页面） ---------- */
+
+.badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  align-items: center;
+  justify-content: center;
+  background-color: #8c96a2;
+}
+
+.badge-dir { background-color: #00a676; }
+.badge-video { background-color: #ff844c; }
+.badge-audio { background-color: #9678ff; }
+.badge-image { background-color: #4096ff; }
+.badge-pdf { background-color: #8c96a2; }
+.badge-text { background-color: #8c96a2; }
+
+.badge-text-label {
+  font-size: 12px;
+  color: #ffffff;
+  font-weight: bold;
+}
+
+/* ---------- 空状态 ---------- */
+
+.empty {
+  height: 260px;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-title {
+  font-size: 20px;
+  color: #1c1e22;
+}
+
+.empty-text {
+  font-size: 14px;
+  color: #848a94;
+  margin-top: 8px;
+  margin-bottom: 14px;
+}
+
+/* ---------- 底部按键提示（原版固定 B 返回 / A 确定，右对齐） ---------- */
+
+.hintbar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: 48px;
+  padding: 6px 40px 14px 40px;
+}
+
+.hint {
+  flex-direction: row;
+  align-items: center;
+  margin-left: 24px;
+}
+
+.hint-text {
+  font-size: 14px;
+  color: #4a4f55;
+}
+
+.key {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background-color: #3a3f45;
+  align-items: center;
+  justify-content: center;
+  margin-right: 8px;
+}
+
+.key-text {
+  font-size: 12px;
+  color: #ffffff;
+  font-weight: bold;
 }

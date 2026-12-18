@@ -1,17 +1,4 @@
 <view class="page">
-  <view class="sidebar">
-    <text class="brand">AnyCloud</text>
-    <text class="brand-sub">书架</text>
-    <view class="nav-item nav-on"><text class="nav-text nav-on-text">书架</text></view>
-    <view class="nav-item" bindtap="goRecent"><text class="nav-text">最近播放</text></view>
-    <view class="nav-item" bindtap="goFiles"><text class="nav-text">文件浏览</text></view>
-    <view class="nav-item" bindtap="goSettings"><text class="nav-text">设置</text></view>
-    <view class="side-foot">
-      <text class="side-hint">A 继续阅读</text>
-      <text class="side-hint">⋯ 移出书架</text>
-    </view>
-  </view>
-
   <view class="main">
     <view class="topbar">
       <view class="top-left">
@@ -46,10 +33,10 @@
       </view>
     </scroll-view>
 
+    <view class="hline"></view>
     <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">接着上次的位置看</text></view>
-      <view class="hint"><view class="key"><text class="key-text">⋯</text></view><text class="hint-text">移出书架</text></view>
-      <view class="hint"><text class="hint-text">只记进度，不动文件</text></view>
+      <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
     </view>
   </view>
 </view>

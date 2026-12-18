@@ -1,29 +1,18 @@
 <view class="page">
-  <view class="sidebar">
-    <text class="brand">AnyCloud</text>
-    <text class="brand-sub">添加云端数据源</text>
-    <view class="nav-item nav-on"><text class="nav-text nav-on-text">{{typeLabel}} 登录</text></view>
-    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回上一页</text></view>
-    <view class="side-foot">
-      <text class="side-hint">登录凭证只保存在</text>
-      <text class="side-hint">本机小程序缓存里</text>
-    </view>
+  <view class="subhead">
+    <text class="subhead-title">登录{{typeLabel}}</text>
+    <text class="subhead-hint">{{isJellyfin ? '填写服务器与账号密码' : '扫码登录，或粘贴 Cookie'}}</text>
   </view>
+  <view class="divider"></view>
 
   <view class="main">
-    <view class="topbar">
-      <view class="top-left">
-        <text class="title title-big">登录{{typeLabel}}</text>
-        <text class="subtitle">{{isJellyfin ? '填写服务器地址与账号密码' : '扫码登录，或改用 Cookie 粘贴登录'}}</text>
+    <view class="actions subact">
+      <view wx:if="{{!isJellyfin}}" class="chip" bindtap="toggleCookie">
+        <text class="chip-text">{{showCookie ? '收起 Cookie' : 'Cookie 登录'}}</text>
       </view>
-      <view class="actions">
-        <view wx:if="{{!isJellyfin}}" class="chip" bindtap="toggleCookie">
-          <text class="chip-text">{{showCookie ? '收起 Cookie' : 'Cookie 登录'}}</text>
-        </view>
         <view wx:if="{{!isJellyfin}}" class="chip chip-on" bindtap="onRefresh">
           <text class="chip-on-text">刷新二维码</text>
         </view>
-      </view>
     </view>
 
     <scroll-view class="scroll" scroll-y="{{true}}">
@@ -95,10 +84,10 @@
       </view>
     </scroll-view>
 
+    <view class="hline"></view>
     <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确认</text></view>
-      <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
-      <view class="hint"><text class="hint-text">方向键 移动焦点</text></view>
+      <view class="hint" bindtap="onBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
     </view>
   </view>
 </view>

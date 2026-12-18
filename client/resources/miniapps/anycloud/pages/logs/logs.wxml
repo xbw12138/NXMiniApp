@@ -1,20 +1,4 @@
 <view class="page">
-  <view class="sidebar">
-    <text class="brand">AnyCloud</text>
-    <text class="brand-sub">日志</text>
-    <view class="nav-item {{mode === 'http' ? 'nav-on' : ''}}" bindtap="switchMode" data-mode="http">
-      <text class="nav-text {{mode === 'http' ? 'nav-on-text' : ''}}">网络日志</text>
-    </view>
-    <view class="nav-item {{mode === 'err' ? 'nav-on' : ''}}" bindtap="switchMode" data-mode="err">
-      <text class="nav-text {{mode === 'err' ? 'nav-on-text' : ''}}">错误日志</text>
-    </view>
-    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回设置</text></view>
-    <view class="side-foot">
-      <text class="side-hint">红色 = 失败</text>
-      <text class="side-hint">橙色 = 服务端 4xx/5xx</text>
-    </view>
-  </view>
-
   <view class="main">
     <view class="topbar">
       <view class="top-left">
@@ -42,8 +26,10 @@
       </view>
     </scroll-view>
 
+    <view class="hline"></view>
     <view class="hintbar">
-      <view class="hint"><text class="hint-text">LB + RB 可打开容器调试面板看 JS 日志</text></view>
+      <view class="hint" bindtap="onBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
     </view>
   </view>
 </view>

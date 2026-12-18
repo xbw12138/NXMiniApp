@@ -1,0 +1,82 @@
+<view class="page">
+  <view class="subhead">
+    <text class="subhead-title">设置</text>
+    <text class="subhead-hint">B 返回</text>
+  </view>
+  <view class="divider"></view>
+
+  <scroll-view class="scroll" scroll-y="{{true}}">
+    <view class="cfg">
+      <text class="section-label">数据源</text>
+      <view wx:for="{{sources}}" wx:key="id" class="tile tile-tall tile-full rowgap"
+            data-id="{{item.id}}" bindtap="onPick" autofocus="{{index === 0}}">
+        <view class="tile-col">
+          <text class="tile-title">{{item.name}}{{item.isDefault ? '  ·  默认' : ''}}</text>
+          <text class="tile-hint">{{item.detail}}</text>
+        </view>
+        <view class="more" catchtap="onMore" data-id="{{item.id}}"><text class="more-text">⋯</text></view>
+      </view>
+      <view wx:if="{{sources.length === 0}}" class="tile tile-full rowgap">
+        <view class="tile-col"><text class="tile-hint">还没有数据源，点下面添加一个</text></view>
+      </view>
+      <view class="tile tile-full rowgap" bindtap="onAdd">
+        <view class="tile-col"><text class="tile-title">＋ 添加数据源</text></view>
+        <text class="tile-chev">›</text>
+      </view>
+
+      <text class="section-label">下载</text>
+      <view class="tile tile-tall tile-full rowgap" bindtap="toggleDirEdit">
+        <view class="tile-col">
+          <text class="tile-title">保存到</text>
+          <text class="tile-hint">{{dir}}</text>
+        </view>
+        <text class="tile-chev">{{dirEdit ? '⌄' : '›'}}</text>
+      </view>
+      <view class="panel" wx:if="{{dirEdit}}">
+        <view class="form-row">
+          <input class="input" value="{{dirValue}}" placeholder="/AnyCloud"
+                 bindinput="onDirInput" bindconfirm="saveDir"/>
+        </view>
+        <view class="actions">
+          <view class="chip chip-on" bindtap="saveDir"><text class="chip-on-text">保存</text></view>
+        </view>
+      </view>
+
+      <text class="section-label">工具</text>
+      <view class="tile tile-full rowgap" bindtap="openShelf">
+        <view class="tile-col"><text class="tile-title">书架 · 阅读进度</text></view>
+        <text class="tile-chev">›</text>
+      </view>
+      <view class="tile tile-full rowgap" bindtap="openShots">
+        <view class="tile-col"><text class="tile-title">截图浏览</text></view>
+        <text class="tile-chev">›</text>
+      </view>
+      <view class="tile tile-full rowgap" bindtap="openLive">
+        <view class="tile-col"><text class="tile-title">直播电视</text></view>
+        <text class="tile-chev">›</text>
+      </view>
+      <view class="tile tile-full rowgap" bindtap="openLogs">
+        <view class="tile-col"><text class="tile-title">网络日志</text></view>
+        <text class="tile-chev">›</text>
+      </view>
+      <view class="tile tile-full rowgap" bindtap="exportBackup">
+        <view class="tile-col"><text class="tile-title">导出配置备份</text></view>
+        <text class="tile-chev">›</text>
+      </view>
+      <view class="tile tile-full rowgap" bindtap="importBackup">
+        <view class="tile-col"><text class="tile-title">从备份恢复</text></view>
+        <text class="tile-chev">›</text>
+      </view>
+      <view class="tile tile-full rowgap" bindtap="showClearMenu">
+        <view class="tile-col"><text class="tile-title">清理本地记录</text></view>
+        <text class="tile-chev">›</text>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view class="hline"></view>
+  <view class="hintbar">
+    <view class="hint" bindtap="goBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
+  </view>
+</view>

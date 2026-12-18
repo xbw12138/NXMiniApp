@@ -1,27 +1,17 @@
 <view class="page">
-  <view class="sidebar">
-    <text class="brand">AnyCloud</text>
-    <text class="brand-sub">数据源配置</text>
-    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回设置</text></view>
-    <view class="side-foot">
-      <text class="side-hint">WebDAV 需完整地址</text>
-      <text class="side-hint">SMB 填服务器与共享名</text>
-      <text class="side-hint">本地目录即 SD 卡</text>
-    </view>
+  <view class="subhead">
+    <text class="subhead-title">{{id ? '编辑数据源' : '新增数据源'}}</text>
+    <text class="subhead-hint">{{hint}}</text>
   </view>
+  <view class="divider"></view>
 
   <view class="main">
-    <view class="topbar">
-      <view class="top-left">
-        <text class="title title-big">{{id ? '编辑数据源' : '新增数据源'}}</text>
-        <text class="subtitle">{{hint}}</text>
-      </view>
-      <view class="actions">
-        <view class="chip chip-on" bindtap="onTest"><text class="chip-on-text">{{testing ? '连接中…' : '测试连接'}}</text></view>
-        <view class="chip" bindtap="onSave"><text class="chip-text">保存</text></view>
-        <view class="chip chip-warn" wx:if="{{id}}" bindtap="onDelete"><text class="chip-text chip-warn-text">删除</text></view>
-      </view>
+    <view class="actions srcact">
+      <view class="chip chip-on" bindtap="onTest"><text class="chip-on-text">{{testing ? '连接中…' : '测试连接'}}</text></view>
+      <view class="chip chip-on" bindtap="onSave"><text class="chip-on-text">保存</text></view>
+      <view class="chip chip-warn" wx:if="{{id}}" bindtap="onDelete"><text class="chip-text chip-warn-text">删除</text></view>
     </view>
+
 
     <view class="panel">
       <text class="panel-title">类型</text>
@@ -99,9 +89,10 @@
       </view>
     </view>
 
+    <view class="hline"></view>
     <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">输入框会弹出系统键盘</text></view>
-      <view class="hint"><text class="hint-text">先测试连接再保存，排查更省事</text></view>
+      <view class="hint" bindtap="onBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
     </view>
   </view>
 </view>

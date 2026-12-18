@@ -6,8 +6,11 @@
 Page({
   data: {
     tab: 'transfers',
-    items: [],
-    subtitle: '',
+    active: [],
+    finished: [],
+    activeCount: 0,
+    finishedCount: 0,
+    activeSummary: '',
     dir: ''
   },
 
@@ -44,39 +47,45 @@ Page({
   refresh() {
     var app = getApp();
     var list = app.transfers();
-    var out = [];
-    var waiting = 0;
-    var done = 0;
+    var active = [];
+    var finished = [];
+    var running = 0;
     for (var i = 0; i < list.length; i++) {
       var t = list[i];
       var percent = 0;
       if (t.size > 0) percent = Math.min(100, Math.round((t.written / t.size) * 100));
       else if (t.status === 'done') percent = 100;
+      var isActive = t.status === 'waiting' || t.status === 'running' || t.status === 'paused';
       var statusText = '等待中';
-      if (t.status === 'running') statusText = '下载中 ' + percent + '%';
-      else if (t.status === 'paused') statusText = '已暂停 ' + percent + '%';
+      if (t.status === 'running') { statusText = '下载中'; running++; }
+      else if (t.status === 'paused') statusText = '已暂停';
       else if (t.status === 'done') statusText = '已完成';
-      else if (t.status === 'error') statusText = '失败';
-      if (t.status === 'waiting') waiting++;
-      if (t.status === 'done') done++;
-      out.push({
+      else if (t.status === 'error') statusText = '传输失败';
+      var entry = {
         id: t.id,
         name: t.name,
         sourceName: t.sourceName || (app.sourceById(t.sourceId) ? app.sourceById(t.sourceId).name : ''),
         status: t.status,
         statusText: statusText,
+        color: t.status === 'running' ? 'run'
+          : (t.status === 'done' ? 'done' : (t.status === 'error' ? 'err' : 'wait')),
         error: t.error || '',
-        sizeText: (t.size > 0 ? app.fmtSize(t.written) + ' / ' + app.fmtSize(t.size)
-          : app.fmtSize(t.written)) + (t.error ? '  ·  ' + t.error : ''),
         percent: percent,
+        sizeText: (t.size > 0 ? app.fmtSize(t.written) + ' / ' + app.fmtSize(t.size) : app.fmtSize(t.written)),
+        metaText: t.status === 'error' ? (t.error || '传输失败') : '',
         dest: t.dest,
         running: t.status === 'running'
-      });
+      };
+      if (isActive) active.push(entry);
+      else finished.push(entry);
     }
     this.setData({
-      items: out,
-      dir: app.settings().downloadDir,
-      subtitle: out.length + ' 个任务 · ' + waiting + ' 个等待中 · ' + done + ' 个已完成'
+      active: active,
+      finished: finished,
+      activeCount: active.length,
+      finishedCount: finished.length,
+      activeSummary: running > 0 ? running + ' 个下载中' : '等待开始',
+      dir: app.settings().downloadDir
     });
   },
 
@@ -106,6 +115,27 @@ Page({
       self.runningId = '';
       self.refresh();
       self.pump();
+    });
+  },
+
+  // 原版按 A 打开任务菜单，这里点行卡片就是同一个入口
+  onTask(e) {
+    var id = e.currentTarget.dataset.id;
+    var status = e.currentTarget.dataset.status;
+    var self = this;
+    var options = [];
+    if (status === 'running' || status === 'waiting') options = ['暂停', '删除'];
+    else if (status === 'paused' || status === 'error') options = ['继续', '删除'];
+    else options = ['删除'];
+    wx.showActionSheet({
+      alertText: '传输任务',
+      itemList: options,
+      success: function (res) {
+        var label = options[res.tapIndex];
+        if (label === '暂停') self.onPause({ currentTarget: { dataset: { id: id } } });
+        else if (label === '继续') self.onResume({ currentTarget: { dataset: { id: id } } });
+        else if (label === '删除') self.onRemove({ currentTarget: { dataset: { id: id } } });
+      }
     });
   },
 

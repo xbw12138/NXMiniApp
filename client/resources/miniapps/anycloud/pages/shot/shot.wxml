@@ -1,15 +1,4 @@
 <view class="page">
-  <view class="sidebar">
-    <text class="brand">AnyCloud</text>
-    <text class="brand-sub">截图</text>
-    <view class="nav-item nav-on"><text class="nav-text nav-on-text">截图浏览</text></view>
-    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回</text></view>
-    <view class="side-foot">
-      <text class="side-hint">共 {{total}} 张</text>
-      <text class="side-hint">来自 Nintendo/Album</text>
-    </view>
-  </view>
-
   <view class="main">
     <view class="topbar">
       <view class="top-left">
@@ -43,10 +32,10 @@
       </view>
     </scroll-view>
 
+    <view class="hline"></view>
     <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">查看</text></view>
-      <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
-      <view class="hint"><text class="hint-text">预览时可左右切换</text></view>
+      <view class="hint" bindtap="onBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
     </view>
   </view>
 </view>

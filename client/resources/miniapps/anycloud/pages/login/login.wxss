@@ -1,5 +1,9 @@
 /* 登录页：左侧二维码，右侧说明与兜底登录 */
 
+.main { padding: 0 40px 0 40px; }
+.hintbar { padding-left: 0; padding-right: 0; }
+.hline { margin-left: 0; margin-right: 0; }
+
 .login-card {
   flex-direction: row;
   padding: 16px;

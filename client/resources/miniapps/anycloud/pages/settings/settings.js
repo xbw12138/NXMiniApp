@@ -1,12 +1,12 @@
-// 设置页：数据源管理、下载目录、记录清理与网络日志入口。
+// 我的页：对齐原版 ProfilePage（账号卡 + 操作磁贴 + 设置入口）。
 
 Page({
   data: {
     tab: 'settings',
-    sources: [],
-    dir: '',
-    dirEdit: false,
-    dirValue: '',
+    avatarText: '?',
+    sourceName: '未添加数据源',
+    sourceDetail: '先添加云端网盘 / WebDAV / SMB / 本地目录',
+    providerText: '未添加数据源',
     stats: '',
     version: ''
   },
@@ -22,192 +22,109 @@ Page({
 
   reload() {
     var app = getApp();
+    var def = app.sourceById(app.defaultSourceId());
     var list = app.sources();
-    var defId = app.defaultSourceId();
-    var out = [];
-    for (var i = 0; i < list.length; i++) {
-      var s = list[i];
-      var detail = '';
-      if (s.type === 'webdav') detail = s.url || '';
-      else if (s.type === 'smb') detail = (s.server || '') + ' / ' + (s.share || '');
-      else if (app.isCloudType(s.type)) detail = s.nickname ? ('已登录 · ' + s.nickname) : '已登录';
-      else detail = app.displayPath(s.root || '/');
-      out.push({
-        id: s.id,
-        name: s.name || s.type,
-        type: s.type,
-        cloud: app.isCloudType(s.type),
-        typeLabel: app.sourceTypeLabel(s.type),
-        detail: detail,
-        isDefault: s.id === defId
-      });
-    }
-    var transfers = app.transfers();
     var waiting = 0;
-    for (var j = 0; j < transfers.length; j++) {
-      if (transfers[j].status !== 'done') waiting++;
+    var transfers = app.transfers();
+    for (var i = 0; i < transfers.length; i++) {
+      if (transfers[i].status !== 'done') waiting++;
+    }
+    var name = def ? (def.name || app.sourceTypeLabel(def.type)) : '未添加数据源';
+    var detail = '';
+    if (def) {
+      detail = '当前数据源 · ' + app.sourceTypeLabel(def.type);
+      if (def.type === 'webdav' && def.url) detail += ' · ' + def.url;
+      else if (def.type === 'smb') detail += ' · ' + (def.server || '') + ' / ' + (def.share || '');
+      else if (app.isCloudType(def.type)) detail += def.nickname ? ' · ' + def.nickname : '';
+      else detail += ' · ' + app.displayPath(def.root || '/');
+    } else {
+      detail = '先添加云端网盘 / WebDAV / SMB / 本地目录';
     }
     this.setData({
-      sources: out,
-      dir: app.settings().downloadDir,
+      avatarText: def ? (name.slice(0, 1) || 'A') : '?',
+      sourceName: name,
+      sourceDetail: detail,
+      providerText: name,
       version: app.globalData.version,
-      stats: '最近 ' + app.recents().length + ' 条 · 收藏 ' + app.favorites().length +
-        ' 条 · 未完成传输 ' + waiting + ' 个'
+      stats: '数据源 ' + list.length + ' 个 · 最近 ' + app.recents().length +
+        ' 条 · 收藏 ' + app.favorites().length + ' 条 · 未完成传输 ' + waiting + ' 个'
     });
   },
 
-  onPick(e) {
+  onSwitchSource() {
     var app = getApp();
-    var id = e.currentTarget.dataset.id;
-    var src = app.sourceById(id);
-    // 云端数据源没有可编辑的地址表单，统一走登录页重新授权
-    if (src && app.isCloudType(src.type)) {
-      wx.navigateTo({ url: '/pages/login/login?id=' + encodeURIComponent(id) });
+    var list = app.sources();
+    if (!list.length) {
+      this.onAdd();
       return;
     }
-    wx.navigateTo({ url: '/pages/source/source?id=' + encodeURIComponent(id) });
-  },
-
-  onMore(e) {
-    var app = getApp();
-    var id = e.currentTarget.dataset.id;
-    var src = app.sourceById(id);
-    var isCloud = src && app.isCloudType(src.type);
-    var self = this;
-    wx.showActionSheet({
-      alertText: '数据源操作',
-      itemList: [isCloud ? '重新登录' : '编辑', '设为默认', '删除'],
-      success: function (res) {
-        if (res.tapIndex === 0) {
-          if (isCloud) {
-            wx.navigateTo({ url: '/pages/login/login?id=' + encodeURIComponent(id) });
-          } else {
-            wx.navigateTo({ url: '/pages/source/source?id=' + encodeURIComponent(id) });
-          }
-        } else if (res.tapIndex === 1) {
-          app.setDefaultSource(id);
-          app.toast('已设为默认');
-          self.reload();
-        } else if (res.tapIndex === 2) {
-          app.confirm('删除数据源', '删除后不影响网盘里的文件，仅移除本地配置。', function () {
-            app.removeSource(id);
-            app.toast('已删除');
-            self.reload();
-          });
-        }
-      }
-    });
-  },
-
-  addWebdav() { wx.navigateTo({ url: '/pages/source/source?type=webdav' }); },
-  addSmb() { wx.navigateTo({ url: '/pages/source/source?type=smb' }); },
-  addLocal() { wx.navigateTo({ url: '/pages/source/source?type=local' }); },
-  addCloud(e) {
-    var type = e.currentTarget.dataset.type;
-    wx.navigateTo({ url: '/pages/login/login?type=' + encodeURIComponent(type) });
-  },
-
-  toggleDirEdit() {
-    this.setData({
-      dirEdit: !this.data.dirEdit,
-      dirValue: this.data.dir
-    });
-  },
-
-  onDirInput(e) {
-    this.setData({ dirValue: (e.detail && e.detail.value) || '' });
-  },
-
-  saveDir() {
-    var app = getApp();
-    var value = String(this.data.dirValue || '').trim();
-    if (!value) {
-      app.toast('目录不能为空');
-      return;
+    var options = [];
+    var ids = [];
+    var defId = app.defaultSourceId();
+    for (var i = 0; i < list.length; i++) {
+      var name = list[i].name || app.sourceTypeLabel(list[i].type);
+      options.push(list[i].id === defId ? '✓ ' + name : name);
+      ids.push(list[i].id);
     }
-    app.patchSettings({ downloadDir: app.normPath(value) });
-    this.setData({ dirEdit: false });
-    app.toast('下载目录已更新');
-    this.reload();
-  },
-
-  showClearMenu() {
-    var app = getApp();
     var self = this;
     wx.showActionSheet({
-      alertText: '清理本地记录',
-      itemList: ['清空最近播放', '清空收藏', '清空传输任务', '清空网络日志', '清空阅读进度'],
+      alertText: '切换数据源',
+      itemList: options,
       success: function (res) {
-        if (res.tapIndex === 0) { app.clearRecents(); app.toast('已清空最近播放'); }
-        else if (res.tapIndex === 1) { app.clearFavorites(); app.toast('已清空收藏'); }
-        else if (res.tapIndex === 2) { app.saveTransfers([]); app.toast('已清空传输任务'); }
-        else if (res.tapIndex === 3) { app.clearHttpLog(); app.toast('已清空网络日志'); }
-        else if (res.tapIndex === 4) { app.clearReading(); app.toast('已清空阅读进度'); }
+        var src = app.sourceById(ids[res.tapIndex]);
+        if (!src) return;
+        app.setDefaultSource(src.id);
+        app.toast('已切换到 ' + (src.name || app.sourceTypeLabel(src.type)));
         self.reload();
       }
     });
   },
 
-  // ---------- 配置备份 ----------
-
-  exportBackup() {
-    var app = getApp();
-    try {
-      var path = app.exportBackup();
-      app.alert('备份完成', '已保存到：\n' + path +
-        '\n\n包含数据源、下载设置与收藏。\n云端网盘的登录状态建议恢复后重新扫码。');
-    } catch (e) {
-      app.alert('备份失败', (e && e.message) || '请检查 SD 卡空间');
-    }
-  },
-
-  importBackup() {
-    var app = getApp();
+  onAdd() {
     var self = this;
-    var list = app.listBackups();
-    if (!list.length) {
-      app.alert('没有找到备份', '请把 anycloud-backup-*.json 放到下载目录：\n' + app.backupDir());
-      return;
-    }
-    var options = [];
-    for (var i = 0; i < list.length && i < 10; i++) options.push(list[i].name);
     wx.showActionSheet({
-      alertText: '选择要恢复的备份',
-      itemList: options,
+      alertText: '添加数据源',
+      itemList: ['云端网盘', 'WebDAV', 'SMB 共享', '本地目录'],
       success: function (res) {
-        var target = list[res.tapIndex];
-        if (!target) return;
-        app.confirm('恢复配置', '将用备份覆盖当前数据源、设置与收藏，确定吗？', function () {
-          try {
-            var count = app.importBackup(target.path);
-            app.toast('已恢复 ' + count + ' 个数据源');
-            self.reload();
-          } catch (e) {
-            app.alert('恢复失败', (e && e.message) || '备份文件可能已损坏');
-          }
-        });
+        if (res.tapIndex === 0) self.pickCloud();
+        else if (res.tapIndex === 1) wx.navigateTo({ url: '/pages/source/source?type=webdav' });
+        else if (res.tapIndex === 2) wx.navigateTo({ url: '/pages/source/source?type=smb' });
+        else if (res.tapIndex === 3) wx.navigateTo({ url: '/pages/source/source?type=local' });
       }
     });
   },
 
-  openLogs() { wx.navigateTo({ url: '/pages/logs/logs' }); },
-  openLive() { wx.navigateTo({ url: '/pages/live/live' }); },
-  openShelf() { wx.navigateTo({ url: '/pages/shelf/shelf' }); },
-  openShots() { wx.navigateTo({ url: '/pages/shot/shot' }); },
+  pickCloud() {
+    var types = ['quark', 'aliyun', '115', 'baidu', 'jellyfin'];
+    wx.showActionSheet({
+      alertText: '选择网盘',
+      itemList: ['夸克网盘', '阿里云盘', '115 网盘', '百度网盘', 'Jellyfin'],
+      success: function (res) {
+        wx.navigateTo({ url: '/pages/login/login?type=' + encodeURIComponent(types[res.tapIndex]) });
+      }
+    });
+  },
 
-  about() {
-    var app = getApp();
-    app.alert('AnyCloud ' + app.globalData.version,
-      'Switch 版小程序：把云端网盘、WebDAV / SMB 与 SD 卡统一成一个入口。\n\n' +
+  openConfig() { wx.navigateTo({ url: '/pages/config/config' }); },
+  openAbout() { wx.navigateTo({ url: '/pages/about/about' }); },
+
+  showFeatures() {
+    getApp().alert('功能介绍',
+      '把云端网盘、WebDAV / SMB 与 SD 卡统一成一个入口：\n\n' +
       '· 网盘：夸克 / 阿里云盘 / 115 / 百度扫码登录，Jellyfin 账号登录\n' +
-      '· 在线播放：MPV 解码，支持续播、音轨、外挂字幕、倍速\n' +
+      '· 在线播放：支持续播、音轨、外挂字幕、倍速\n' +
       '· 传输：分片 Range 下载，支持暂停与断点续传\n' +
-      '· 阅读：图片 / 文本 / PDF（按页渲染）\n' +
-      '· 记录：最近播放、收藏与书架（阅读进度）跨数据源聚合\n' +
-      '· 搜索：云端网盘按文件名全局搜索\n' +
-      '· 直播：m3u 播放列表按分组浏览频道\n' +
-      '· 其他：截图浏览、配置备份导出 / 恢复\n\n' +
-      'LB + RB 可打开容器调试面板查看 JS 日志。');
+      '· 阅读：图片 / 文本 / PDF\n' +
+      '· 记录：最近播放、收藏与书架');
+  },
+
+  showControls() {
+    getApp().alert('操作指南',
+      '· 十字键移动焦点，A 确定，B 返回\n' +
+      '· 焦点移到顶部标签即自动切页，不用再按 A\n' +
+      '· 文件条目右侧 ⋯ 打开收藏 / 下载 / 重命名 / 删除\n' +
+      '· 最近页的副标签在内容区按上即可回到标签栏\n' +
+      '· 传输页点任务卡片可暂停 / 继续 / 删除');
   },
 
   goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },

@@ -1,0 +1,25 @@
+/* 设置子页：行之间 8px 间距，整行磁贴铺满 */
+
+.cfg {
+  padding: 8px 40px 24px 40px;
+}
+
+.rowgap {
+  margin-bottom: 8px;
+}
+
+.tile-full {
+  width: 1200px;
+}
+
+.more {
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+}
+
+.more-text {
+  font-size: 15px;
+  color: #b7bdc4;
+}

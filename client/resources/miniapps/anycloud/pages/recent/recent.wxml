@@ -1,73 +1,74 @@
 <view class="page">
   <view class="tabbar">
-    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="recent" bindfocus="onTabFocus"><text class="tab-text tab-on-text">最近</text></view>
+    <view class="tab-item {{mode === 'recent' ? 'tab-on' : ''}}" bindtap="onTabSelf" data-tab="recent" bindfocus="onTabFocus">
+      <text class="tab-text {{mode === 'recent' ? 'tab-on-text' : ''}}">最近</text>
+    </view>
     <view class="tab-item" data-tab="files" bindfocus="onTabFocus" bindtap="goFiles"><text class="tab-text">全部文件</text></view>
-    <view class="tab-item" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites"><text class="tab-text">收藏</text></view>
+    <view class="tab-item {{mode === 'fav' ? 'tab-on' : ''}}" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites">
+      <text class="tab-text {{mode === 'fav' ? 'tab-on-text' : ''}}">收藏</text>
+    </view>
     <view class="tab-item" data-tab="transfers" bindfocus="onTabFocus" bindtap="goTransfers"><text class="tab-text">传输</text></view>
     <view class="tab-item" data-tab="settings" bindfocus="onTabFocus" bindtap="goSettings"><text class="tab-text">我的</text></view>
     <view class="tab-fill"></view>
-    <view class="provider"><text class="provider-text">{{providerText}}</text></view>
+    <view class="provider" bindtap="onProviderTap"><text class="provider-text">{{providerText}}</text></view>
   </view>
 
-  <view class="main">
-    <view class="topbar">
-      <view class="top-left">
-        <text class="title">最近播放</text>
-        <text class="subtitle">{{subtitle}}</text>
+  <view class="divider"></view>
+
+  <!-- 最近：视频 / 专辑 / 书架 三个副分类 -->
+  <view class="subbar" wx:if="{{mode === 'recent'}}">
+    <view class="subtab {{section === 'video' ? 'subtab-on' : ''}}" data-section="video" bindtap="switchSection">
+      <text class="subtab-text {{section === 'video' ? 'subtab-on-text' : ''}}">视频</text>
+    </view>
+    <view class="subtab {{section === 'album' ? 'subtab-on' : ''}}" data-section="album" bindtap="switchSection">
+      <text class="subtab-text {{section === 'album' ? 'subtab-on-text' : ''}}">专辑</text>
+    </view>
+    <view class="subtab {{section === 'book' ? 'subtab-on' : ''}}" data-section="book" bindtap="switchSection">
+      <text class="subtab-text {{section === 'book' ? 'subtab-on-text' : ''}}">书架</text>
+    </view>
+  </view>
+
+  <!-- 收藏：复用文件页的头部（位置 + 计数 + 图标按钮） -->
+  <view class="head" wx:else>
+    <text class="crumb">收藏</text>
+    <text class="count">{{countText}}</text>
+    <view class="ico" bindtap="onRefresh"><text class="ico-text">↻</text></view>
+  </view>
+
+  <scroll-view class="scroll" scroll-y="{{true}}">
+    <view class="grid">
+      <view wx:for="{{gridRows}}" wx:key="index" class="grid-row">
+        <view wx:for="{{item.items}}" wx:for-item="cell" wx:key="path"
+              class="card" data-index="{{item.index + index}}" bindtap="onItem">
+          <view class="card-cover cov-{{cell.kind}}">
+            <view class="card-badge bdg-{{cell.kind}}"><text class="card-glyph">{{cell.glyph}}</text></view>
+            <view class="card-src"><text class="card-src-text">{{cell.srcName}}</text></view>
+          </view>
+          <view class="card-text">
+            <text class="card-name">{{cell.cardName}}</text>
+            <view class="card-foot">
+              <text class="card-meta">{{cell.metaText}}</text>
+              <view class="card-more" catchtap="onMore" data-index="{{item.index + index}}">
+                <text class="card-more-text">⋯</text>
+              </view>
+            </view>
+          </view>
+        </view>
       </view>
+    </view>
+
+    <view class="empty" wx:if="{{gridRows.length === 0}}">
+      <text class="empty-title">{{emptyTitle}}</text>
+      <text class="empty-text">{{emptyText}}</text>
       <view class="actions">
-        <view class="chip {{mode === 'recent' ? 'chip-on' : ''}}" data-mode="recent" bindtap="switchMode">
-          <text class="chip-text {{mode === 'recent' ? 'chip-on-text' : ''}}">最近</text>
-        </view>
-        <view class="chip {{mode === 'fav' ? 'chip-on' : ''}}" data-mode="fav" bindtap="switchMode">
-          <text class="chip-text {{mode === 'fav' ? 'chip-on-text' : ''}}">收藏</text>
-        </view>
-        <view class="chip" bindtap="goShelf"><text class="chip-text">书架</text></view>
-        <view class="chip chip-warn" bindtap="clearList"><text class="chip-text chip-warn-text">清空</text></view>
+        <view class="chip chip-on" bindtap="goFiles"><text class="chip-on-text">去全部文件</text></view>
       </view>
     </view>
+  </scroll-view>
 
-    <view class="section" wx:if="{{watching.length > 0}}">
-      <text class="section-label">继续观看</text>
-      <view wx:for="{{watching}}" wx:key="path"
-            class="row" data-index="{{item.index}}" bindtap="onItem" autofocus="{{index === 0}}">
-        <view class="badge badge-{{item.kind}}"><text class="badge-text-label">{{item.badge}}</text></view>
-        <view class="row-main">
-          <text class="row-name">{{item.name}}</text>
-          <text class="row-meta">{{item.metaText}}</text>
-          <view class="bar"><view class="bar-fill" style="width: {{item.progressWidth}}%;"></view></view>
-        </view>
-        <text class="resume">{{item.progressText}}</text>
-      </view>
-    </view>
-
-    <scroll-view class="scroll" scroll-y="{{true}}">
-      <view wx:for="{{items}}" wx:key="path"
-            class="row" data-index="{{index}}" bindtap="onItem"
-            autofocus="{{watching.length === 0 && index === 0}}">
-        <view class="badge badge-{{item.kind}}"><text class="badge-text-label">{{item.badge}}</text></view>
-        <view class="row-main">
-          <text class="row-name {{item.missing ? 'missing' : ''}}">{{item.name}}</text>
-          <text class="row-meta">{{item.metaText}}</text>
-        </view>
-        <view class="row-action" catchtap="onMore" data-index="{{index}}">
-          <text class="row-action-text">⋯</text>
-        </view>
-      </view>
-
-      <view class="empty" wx:if="{{items.length === 0}}">
-        <text class="empty-title">{{mode === 'fav' ? '还没有收藏' : '还没有播放记录'}}</text>
-        <text class="empty-text">{{mode === 'fav' ? '在文件页按 ⋯ 收藏喜欢的影片或书' : (hasSources ? '去文件页挑一个视频开始播放吧' : '先在设置里添加一个数据源')}}</text>
-        <view class="actions">
-          <view class="chip chip-on" bindtap="goFiles"><text class="chip-on-text">去文件页</text></view>
-        </view>
-      </view>
-    </scroll-view>
-
-    <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">打开 · 继续播放</text></view>
-      <view class="hint"><view class="key"><text class="key-text">⋯</text></view><text class="hint-text">从头播放 · 移除</text></view>
-      <view class="hint"><text class="hint-text">播放进度会自动记住</text></view>
-    </view>
+  <view class="hline"></view>
+  <view class="hintbar">
+    <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
   </view>
 </view>

@@ -1,15 +1,4 @@
 <view class="page">
-  <view class="sidebar">
-    <text class="brand">AnyCloud</text>
-    <text class="brand-sub">正在播放</text>
-    <view class="nav-item nav-on"><text class="nav-text nav-on-text">播放器</text></view>
-    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回列表</text></view>
-    <view class="side-foot">
-      <text class="side-hint">{{sourceName}}</text>
-      <text class="side-hint">{{timeText}}</text>
-    </view>
-  </view>
-
   <view class="main">
     <view class="topbar">
       <view class="top-left">
@@ -86,11 +75,10 @@
       </view>
     </view>
 
+    <view class="hline"></view>
     <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">播放 · 暂停</text></view>
-      <view class="hint"><text class="hint-text">方向键 拖动进度（全屏时）</text></view>
-      <view class="hint"><text class="hint-text">{{subtitle ? '已加载外挂字幕' : '同目录同名 .srt/.ass 会自动加载'}}</text></view>
-      <view class="hint"><text class="hint-text">进度每 5 秒自动保存</text></view>
+      <view class="hint" bindtap="onBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
     </view>
   </view>
 </view>

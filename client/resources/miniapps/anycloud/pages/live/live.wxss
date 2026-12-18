@@ -1,5 +1,9 @@
 /* 直播页：列表 + 播放器 */
 
+.main { padding: 0 40px 0 40px; }
+.hintbar { padding-left: 0; padding-right: 0; }
+.hline { margin-left: 0; margin-right: 0; }
+
 .chip-tail {
   margin-left: 10px;
 }

@@ -1,57 +1,38 @@
 <view class="page">
-  <view class="sidebar">
-    <text class="brand">AnyCloud</text>
-    <text class="brand-sub">搜索文件</text>
-    <view class="nav-item nav-on"><text class="nav-text nav-on-text">搜索</text></view>
-    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回</text></view>
-    <view class="side-foot">
-      <text class="side-hint">{{sourceName}}</text>
-      <text class="side-hint">{{hint}}</text>
-    </view>
+  <view class="subhead">
+    <text class="subhead-title">搜索</text>
+    <text class="subhead-hint">{{sourceName}}</text>
+  </view>
+  <view class="divider"></view>
+
+  <view class="sbar">
+    <input class="input" value="{{keyword}}" placeholder="输入文件名关键字"
+           bindinput="onInput" bindconfirm="onSearch" autofocus="{{true}}"/>
+    <view class="chip chip-on sbtn" bindtap="onSearch"><text class="chip-on-text">{{searching ? '搜索中' : '搜索'}}</text></view>
   </view>
 
-  <view class="main">
-    <view class="topbar">
-      <view class="top-left">
-        <text class="title title-big">搜索 · {{sourceName}}</text>
-        <text class="subtitle">{{errMsg ? errMsg : (items.length + ' 个结果')}}</text>
-      </view>
-      <view class="actions">
-        <view class="chip chip-on" bindtap="onSearch">
-          <text class="chip-on-text">{{searching ? '搜索中…' : '搜索'}}</text>
-        </view>
-      </view>
-    </view>
-
-    <view class="panel">
-      <view class="form-row">
-        <text class="form-label">关键词</text>
-        <input class="input" value="{{keyword}}" placeholder="输入文件名关键字后按确认"
-               bindinput="onInput" bindconfirm="onSearch"/>
-      </view>
-    </view>
-
-    <scroll-view class="scroll" scroll-y="{{true}}">
+  <scroll-view class="scroll" scroll-y="{{true}}">
+    <view class="list">
       <view wx:for="{{items}}" wx:key="path" class="row" autofocus="{{index === 0}}"
             data-index="{{index}}" bindtap="onItem">
-        <view class="badge badge-{{item.kind}}"><text class="badge-text-label">{{item.badge}}</text></view>
+        <view class="thumb bdg-{{item.kind}}"><text class="thumb-glyph">{{item.glyph}}</text></view>
         <view class="row-main">
           <text class="row-name">{{item.name}}</text>
-          <text class="row-meta">{{item.metaText}} · {{item.path}}</text>
+          <text class="row-meta">{{item.path}}</text>
         </view>
-        <view class="row-action"><text class="row-action-text">打开</text></view>
+        <text class="chev">›</text>
       </view>
-
-      <view class="empty" wx:if="{{items.length === 0 && !searching}}">
-        <text class="empty-title">{{errMsg ? '没有结果' : '输入关键词开始搜索'}}</text>
-        <text class="empty-text">{{errMsg || hint}}</text>
-      </view>
-    </scroll-view>
-
-    <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">打开</text></view>
-      <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
-      <view class="hint"><text class="hint-text">搜索结果的文件夹也可以直接进入</text></view>
     </view>
+
+    <view class="empty" wx:if="{{items.length === 0 && !searching}}">
+      <text class="empty-title">{{errMsg ? '没有结果' : '输入关键词开始搜索'}}</text>
+      <text class="empty-text">{{errMsg || hint}}</text>
+    </view>
+  </scroll-view>
+
+  <view class="hline"></view>
+  <view class="hintbar">
+    <view class="hint" bindtap="onBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
   </view>
 </view>

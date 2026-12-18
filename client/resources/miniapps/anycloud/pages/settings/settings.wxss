@@ -1,15 +1,39 @@
-.section-label {
-  font-size: 18px;
-  color: #5f6b78;
-  margin-bottom: 8px;
-  margin-top: 4px;
+/* 我的页：原版 ProfilePage 的尺寸（页边距 24/48、卡片圆角 24、磁贴 16/64） */
+
+.profile {
+  padding: 24px 48px 24px 48px;
 }
 
-.cloud-chips {
-  margin-bottom: 4px;
+.acc-col {
+  flex: 1;
+  flex-direction: column;
 }
 
-.chip-cloud {
-  margin-left: 0;
-  margin-right: 8px;
+.acc-stats {
+  font-size: 13px;
+  color: #848a94;
+  margin-top: 22px;
+}
+
+.tilerow {
+  flex-direction: row;
+  margin-top: 16px;
+}
+
+.tile-half {
+  width: 584px;
+}
+
+.tile-third {
+  width: 384px;
+}
+
+.tile-full {
+  width: 1184px;
+}
+
+.ver {
+  font-size: 13px;
+  color: #848a94;
+  margin-top: 16px;
 }

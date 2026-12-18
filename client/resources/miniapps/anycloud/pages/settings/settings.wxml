@@ -6,135 +6,72 @@
     <view class="tab-item" data-tab="transfers" bindfocus="onTabFocus" bindtap="goTransfers"><text class="tab-text">传输</text></view>
     <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="settings" bindfocus="onTabFocus"><text class="tab-text tab-on-text">我的</text></view>
     <view class="tab-fill"></view>
-    <view class="provider"><text class="provider-text">{{stats}}</text></view>
+    <view class="provider" bindtap="onSwitchSource"><text class="provider-text">{{providerText}}</text></view>
   </view>
 
-  <view class="main">
-    <view class="topbar">
-      <view class="top-left">
-        <text class="title">设置</text>
-        <text class="subtitle">数据源、下载目录与本地记录</text>
-      </view>
-      <view class="actions">
-        <view class="chip chip-on" bindtap="addWebdav"><text class="chip-on-text">+ WebDAV</text></view>
-        <view class="chip chip-on" bindtap="addSmb"><text class="chip-on-text">+ SMB</text></view>
-        <view class="chip chip-on" bindtap="addLocal"><text class="chip-on-text">+ 本地目录</text></view>
-      </view>
-    </view>
+  <view class="divider"></view>
 
-    <scroll-view class="scroll" scroll-y="{{true}}">
-      <text class="section-label">添加云端网盘</text>
-      <view class="panel">
-        <view class="actions cloud-chips">
-          <view class="chip chip-on chip-cloud" data-type="quark" bindtap="addCloud"><text class="chip-on-text">+ 夸克</text></view>
-          <view class="chip chip-on chip-cloud" data-type="aliyun" bindtap="addCloud"><text class="chip-on-text">+ 阿里云盘</text></view>
-          <view class="chip chip-on chip-cloud" data-type="115" bindtap="addCloud"><text class="chip-on-text">+ 115</text></view>
-          <view class="chip chip-on chip-cloud" data-type="baidu" bindtap="addCloud"><text class="chip-on-text">+ 百度</text></view>
-          <view class="chip chip-on chip-cloud" data-type="jellyfin" bindtap="addCloud"><text class="chip-on-text">+ Jellyfin</text></view>
-        </view>
-        <view class="hint"><text class="hint-text">扫码登录后即可浏览、播放与下载，凭证只存在本机。</text></view>
-      </view>
-
-      <text class="section-label">数据源</text>
-      <view wx:for="{{sources}}" wx:key="id" class="row" autofocus="{{index === 0}}"
-            data-id="{{item.id}}" bindtap="onPick">
-        <view class="badge badge-dir"><text class="badge-text-label">{{item.typeLabel}}</text></view>
-        <view class="row-main">
-          <text class="row-name">{{item.name}}{{item.isDefault ? '（默认）' : ''}}</text>
-          <text class="row-meta">{{item.detail}}</text>
-        </view>
-        <view class="row-action" catchtap="onMore" data-id="{{item.id}}">
-          <text class="row-action-text">⋯</text>
-        </view>
-      </view>
-
-      <view class="empty" wx:if="{{sources.length === 0}}">
-        <text class="empty-title">还没有数据源</text>
-        <text class="empty-text">支持 WebDAV 网盘、局域网 SMB 共享、SD 卡本地目录</text>
-      </view>
-
-      <text class="section-label">下载目录</text>
-      <view class="panel">
-        <view class="form-row">
-          <text class="form-label">保存到</text>
-          <text class="row-name">{{dir}}</text>
-        </view>
-        <view class="actions">
-          <view class="chip" bindtap="toggleDirEdit"><text class="chip-text">{{dirEdit ? '收起' : '修改'}}</text></view>
-        </view>
-        <view wx:if="{{dirEdit}}">
-          <view class="form-row">
-            <input class="input" value="{{dirValue}}" placeholder="/AnyCloud"
-                   bindinput="onDirInput" bindconfirm="saveDir"/>
+  <scroll-view class="scroll" scroll-y="{{true}}">
+    <view class="profile">
+      <!-- 账号卡：头像 + 当前数据源 + 右侧切换 -->
+      <view class="acc">
+        <view class="acc-row">
+          <view class="avatar"><text class="avatar-text">{{avatarText}}</text></view>
+          <view class="acc-col">
+            <text class="acc-name">{{sourceName}}</text>
+            <text class="acc-sub">{{sourceDetail}}</text>
           </view>
-          <view class="actions">
-            <view class="chip chip-on" bindtap="saveDir"><text class="chip-on-text">保存</text></view>
+          <view class="acc-swap" bindtap="onSwitchSource"><text class="acc-swap-text">⇄</text></view>
+        </view>
+        <text class="acc-stats">{{stats}}</text>
+      </view>
+
+      <view class="tilerow">
+        <view class="tile tile-half" bindtap="onSwitchSource" autofocus="{{true}}">
+          <view class="tile-col"><text class="tile-title">切换数据源</text></view>
+          <text class="tile-chev">›</text>
+        </view>
+        <view class="tile-gap"></view>
+        <view class="tile tile-half" bindtap="onAdd">
+          <view class="tile-col"><text class="tile-title">添加数据源</text></view>
+          <text class="tile-chev">›</text>
+        </view>
+      </view>
+
+      <view class="tilerow">
+        <view class="tile tile-tall tile-full" bindtap="openConfig">
+          <view class="tile-col">
+            <text class="tile-title">设置</text>
+            <text class="tile-hint">数据源管理、下载目录、备份与清理</text>
           </view>
+          <text class="tile-chev">›</text>
         </view>
       </view>
 
-      <text class="section-label">工具</text>
-      <view class="row" bindtap="exportBackup">
-        <view class="badge badge-dir"><text class="badge-text-label">备份</text></view>
-        <view class="row-main">
-          <text class="row-name">导出配置备份</text>
-          <text class="row-meta">数据源、下载目录与收藏存成 JSON 放到 {{dir}}</text>
+      <view class="tilerow">
+        <view class="tile tile-third" bindtap="showFeatures">
+          <view class="tile-col"><text class="tile-title">功能介绍</text></view>
+          <text class="tile-chev">›</text>
+        </view>
+        <view class="tile-gap"></view>
+        <view class="tile tile-third" bindtap="showControls">
+          <view class="tile-col"><text class="tile-title">操作指南</text></view>
+          <text class="tile-chev">›</text>
+        </view>
+        <view class="tile-gap"></view>
+        <view class="tile tile-third" bindtap="openAbout">
+          <view class="tile-col"><text class="tile-title">关于</text></view>
+          <text class="tile-chev">›</text>
         </view>
       </view>
-      <view class="row" bindtap="importBackup">
-        <view class="badge badge-video"><text class="badge-text-label">恢复</text></view>
-        <view class="row-main">
-          <text class="row-name">从备份恢复</text>
-          <text class="row-meta">读取下载目录里的 anycloud-backup-*.json</text>
-        </view>
-      </view>
-      <view class="row" bindtap="openShelf">
-        <view class="badge badge-text"><text class="badge-text-label">书架</text></view>
-        <view class="row-main">
-          <text class="row-name">书架 · 阅读进度</text>
-          <text class="row-meta">把漫画、小说与 PDF 的阅读位置集中起来续读</text>
-        </view>
-      </view>
-      <view class="row" bindtap="openShots">
-        <view class="badge badge-image"><text class="badge-text-label">截图</text></view>
-        <view class="row-main">
-          <text class="row-name">截图浏览</text>
-          <text class="row-meta">查看 Switch 截图（Nintendo/Album），支持删除</text>
-        </view>
-      </view>
-      <view class="row" bindtap="openLive">
-        <view class="badge badge-audio"><text class="badge-text-label">直播</text></view>
-        <view class="row-main">
-          <text class="row-name">直播电视</text>
-          <text class="row-meta">添加 m3u 播放列表，按分组浏览频道并直接播放</text>
-        </view>
-      </view>
-      <view class="row" bindtap="openLogs">
-        <view class="badge badge-text"><text class="badge-text-label">日志</text></view>
-        <view class="row-main">
-          <text class="row-name">网络日志</text>
-          <text class="row-meta">最近 120 次请求的方法、状态码与耗时</text>
-        </view>
-      </view>
-      <view class="row" bindtap="showClearMenu">
-        <view class="badge badge-pdf"><text class="badge-text-label">清理</text></view>
-        <view class="row-main">
-          <text class="row-name">清理本地记录</text>
-          <text class="row-meta">最近播放 / 收藏 / 传输任务 / 网络日志</text>
-        </view>
-      </view>
-      <view class="row" bindtap="about">
-        <view class="badge badge-image"><text class="badge-text-label">关于</text></view>
-        <view class="row-main">
-          <text class="row-name">AnyCloud {{version}}</text>
-          <text class="row-meta">功能说明与调试入口</text>
-        </view>
-      </view>
-    </scroll-view>
 
-    <view class="hintbar">
-      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">编辑数据源</text></view>
-      <view class="hint"><view class="key"><text class="key-text">⋯</text></view><text class="hint-text">设为默认 · 删除</text></view>
+      <text class="ver">版本 {{version}}</text>
     </view>
+  </scroll-view>
+
+  <view class="hline"></view>
+  <view class="hintbar">
+    <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
   </view>
 </view>

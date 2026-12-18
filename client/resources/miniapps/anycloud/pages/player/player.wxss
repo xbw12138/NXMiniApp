@@ -1,5 +1,9 @@
 /* 播放页：视频区 + 控制条（沿用原版暗色扁平语言） */
 
+.main { padding: 0 40px 0 40px; }
+.hintbar { padding-left: 0; padding-right: 0; }
+.hline { margin-left: 0; margin-right: 0; }
+
 .stage {
   width: 100%;
   height: 420px;

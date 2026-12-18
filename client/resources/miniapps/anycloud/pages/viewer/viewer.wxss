@@ -1,3 +1,7 @@
+.main { padding: 0 40px 0 40px; }
+.hintbar { padding-left: 0; padding-right: 0; }
+.hline { margin-left: 0; margin-right: 0; }
+
 .stage {
   flex: 1;
   background-color: #f2f4f6;

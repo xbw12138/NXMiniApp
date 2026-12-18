@@ -107,6 +107,15 @@ App({
     return map[kind] || '文件';
   },
 
+  // 封面徽标里的白色字形：容器没有图标字体，用通用几何符号近似原版的矢量图标
+  kindGlyph(kind) {
+    var map = {
+      dir: '▤', video: '▶', audio: '♪', image: '◫',
+      pdf: 'PDF', text: '≡', file: '≡'
+    };
+    return map[kind] || '≡';
+  },
+
   fmtSize(bytes) {
     var n = Number(bytes) || 0;
     if (n <= 0) return '0 B';
@@ -123,6 +132,15 @@ App({
     function p(x) { return x < 10 ? '0' + x : '' + x; }
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
       ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  },
+
+  // 卡片元信息里的日期只到天，和原版一致
+  fmtDate(ms) {
+    var t = Number(ms) || 0;
+    if (t <= 0) return '';
+    var d = new Date(t);
+    function p(x) { return x < 10 ? '0' + x : '' + x; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   },
 
   fmtClock(sec) {
@@ -1045,6 +1063,9 @@ App({
         mtime: it.mtime || 0,
         kind: kind,
         badge: this.kindLabel(kind),
+        glyph: this.kindGlyph(kind),
+        typeText: it.isDir ? '文件夹' : this.kindLabel(kind),
+        dateText: this.fmtDate(it.mtime),
         sizeText: it.isDir ? '' : this.fmtSize(it.size),
         metaText: meta.join(' · ')
       });

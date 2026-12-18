@@ -1,0 +1,50 @@
+<view class="page">
+  <view class="subhead">
+    <text class="subhead-title">关于</text>
+    <text class="subhead-hint">B 返回</text>
+  </view>
+  <view class="divider"></view>
+
+  <scroll-view class="scroll" scroll-y="{{true}}">
+    <view class="about">
+      <view class="banner">
+        <text class="banner-glyph">☁</text>
+        <view class="banner-col">
+          <text class="banner-title">AnyCloud</text>
+          <text class="banner-sub">Switch 云盘客户端</text>
+        </view>
+        <view class="banner-ver"><text class="banner-ver-text">v{{version}}</text></view>
+      </view>
+
+      <text class="intro">运行在 Switch 上的云盘浏览器与播放器：支持夸克、阿里云盘、115 与百度网盘，也支持 WebDAV / SMB 与 SD 卡目录。可浏览文件、在线播放、下载、查看图片、打开 PDF / 文本，并内置网络日志便于排查问题。</text>
+
+      <view class="infocard">
+        <view class="inforow">
+          <text class="infolabel">开发者</text>
+          <text class="infoval">xbw12138</text>
+        </view>
+        <view class="infoline"></view>
+        <view class="inforow">
+          <text class="infolabel">技术栈</text>
+          <text class="infoval">NXMiniApp · libmpv</text>
+        </view>
+        <view class="infoline"></view>
+        <view class="inforow">
+          <text class="infolabel">支持网盘</text>
+          <text class="infoval">夸克网盘 · 阿里云盘 · 115 网盘 · 百度网盘</text>
+        </view>
+        <view class="infoline"></view>
+        <view class="inforow">
+          <text class="infolabel">开源地址</text>
+          <text class="infoval">github.com/xbw12138/AnyCloud</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view class="hline"></view>
+  <view class="hintbar">
+    <view class="hint" bindtap="goBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
+  </view>
+</view>
