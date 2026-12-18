@@ -4,7 +4,7 @@
   flex-direction: row;
   padding: 16px;
   border-radius: 18px;
-  background-color: #121820;
+  background-color: #1e2025;
 }
 
 .qr-area {
@@ -37,12 +37,12 @@
 }
 
 .qr-placeholder {
-  background-color: #182029;
+  background-color: #1e2025;
 }
 
 .qr-tip {
   font-size: 22px;
-  color: #9fb0c2;
+  color: #8c95a2;
   text-align: center;
 }
 
@@ -67,7 +67,7 @@
 
 .status {
   font-size: 21px;
-  color: #3ea0ff;
+  color: #3cdcaa;
   margin-bottom: 12px;
 }
 

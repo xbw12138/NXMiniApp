@@ -10,7 +10,7 @@
   height: 106px;
   margin-right: 8px;
   border-radius: 10px;
-  background-color: #131a23;
+  background-color: #1e2025;
   align-items: center;
   justify-content: center;
 }
@@ -23,7 +23,7 @@
 
 .stage {
   flex: 1;
-  background-color: #05080c;
+  background-color: #0b0c0f;
   border-radius: 16px;
   margin-bottom: 8px;
   align-items: center;

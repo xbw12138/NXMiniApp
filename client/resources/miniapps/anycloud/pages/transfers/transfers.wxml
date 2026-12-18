@@ -55,9 +55,9 @@
     </scroll-view>
 
     <view class="hintbar">
-      <text class="hint">A 进入操作</text>
-      <text class="hint">支持暂停与断点续传</text>
-      <text class="hint">下载中的任务离开本页会自动暂停</text>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">进入操作</text></view>
+      <view class="hint"><text class="hint-text">支持暂停与断点续传</text></view>
+      <view class="hint"><text class="hint-text">下载中的任务离开本页会自动暂停</text></view>
     </view>
   </view>
 </view>

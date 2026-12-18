@@ -1,6 +1,6 @@
 .stage {
   flex: 1;
-  background-color: #05080c;
+  background-color: #0b0c0f;
   border-radius: 16px;
   align-items: center;
   justify-content: center;
@@ -15,7 +15,7 @@
 
 .textbox {
   flex: 1;
-  background-color: #0f141a;
+  background-color: #1e2025;
   border-radius: 16px;
   padding: 14px 18px 14px 18px;
   margin-bottom: 6px;
@@ -23,7 +23,7 @@
 
 .textline {
   font-size: 20px;
-  color: #cfd9e4;
+  color: #eceef2;
   line-height: 1.55;
 }
 
@@ -32,5 +32,5 @@
   right: 22px;
   bottom: 14px;
   font-size: 18px;
-  color: #8f9dab;
+  color: #8c95a2;
 }

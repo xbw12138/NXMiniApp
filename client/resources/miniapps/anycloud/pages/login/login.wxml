@@ -49,7 +49,7 @@
             <text class="chip-on-text">{{busy ? '正在登录…' : '登录'}}</text>
           </view>
         </view>
-        <text class="hint">登录后可直接浏览媒体库并播放，视频走直连不转码。</text>
+        <view class="hint"><text class="hint-text">登录后可直接浏览媒体库并播放，视频走直连不转码。</text></view>
       </view>
 
       <!-- 扫码登录 -->
@@ -78,8 +78,8 @@
         <view class="login-info">
           <text class="login-title">用手机 App 扫描左侧二维码</text>
           <text wx:if="{{qrState === 'ready'}}" class="status">{{qrStatus}}</text>
-          <text class="hint">扫码并在手机上确认后，这里会自动完成登录。</text>
-          <text class="hint">若扫码不可用，可点右上角「Cookie 登录」粘贴网页版 Cookie。</text>
+          <view class="hint"><text class="hint-text">扫码并在手机上确认后，这里会自动完成登录。</text></view>
+          <view class="hint"><text class="hint-text">若扫码不可用，可点右上角「Cookie 登录」粘贴网页版 Cookie。</text></view>
           <text wx:if="{{errMsg}}" class="error">{{errMsg}}</text>
 
           <block wx:if="{{showCookie}}">
@@ -96,9 +96,9 @@
     </scroll-view>
 
     <view class="hintbar">
-      <text class="hint">A 确认</text>
-      <text class="hint">B 返回</text>
-      <text class="hint">方向键 移动焦点</text>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确认</text></view>
+      <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><text class="hint-text">方向键 移动焦点</text></view>
     </view>
   </view>
 </view>

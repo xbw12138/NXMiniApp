@@ -224,9 +224,7 @@
 .row {
   flex-direction: row;
   align-items: center;
-  height: 72px;
-  padding-left: 20px;
-  padding-right: 24px;
+  padding: 10px 24px 10px 20px;
   border-radius: 16px;
   background-color: #1e2025;
   margin-bottom: 8px;
@@ -309,6 +307,18 @@
   color: #8c95a2;
 }
 
+/* 失效条目（数据源已删除 / 文件已不存在） */
+.missing {
+  color: #6e7681;
+}
+
+/* 列表右侧的续播时间 */
+.resume {
+  font-size: 13px;
+  color: #3cdcaa;
+  margin-left: 12px;
+}
+
 /* ---------- 空状态 ---------- */
 
 .empty {
@@ -338,9 +348,31 @@
 }
 
 .hint {
+  flex-direction: row;
+  align-items: center;
+  margin-right: 24px;
+}
+
+.hint-text {
   font-size: 13px;
   color: #6e7681;
-  margin-right: 24px;
+}
+
+/* 原版底栏的按键圆牌：A / B / ⋯ 等 */
+.key {
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background-color: #282b31;
+  align-items: center;
+  justify-content: center;
+  margin-right: 8px;
+}
+
+.key-text {
+  font-size: 11px;
+  color: #b9c2cc;
+  font-weight: bold;
 }
 
 /* ---------- 面板 / 表单 ---------- */

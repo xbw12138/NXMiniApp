@@ -87,10 +87,10 @@
     </view>
 
     <view class="hintbar">
-      <text class="hint">A 播放 / 暂停</text>
-      <text class="hint">方向键 拖动进度（全屏时）</text>
-      <text class="hint">{{subtitle ? '已加载外挂字幕' : '同目录同名 .srt/.ass 会自动加载'}}</text>
-      <text class="hint">进度每 5 秒自动保存</text>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">播放</text></view><view class="hint"><text class="hint-text">暂停</text></view>
+      <view class="hint"><text class="hint-text">方向键 拖动进度（全屏时）</text></view>
+      <view class="hint"><text class="hint-text">{{subtitle ? '已加载外挂字幕' : '同目录同名 .srt/.ass 会自动加载'}}</text></view>
+      <view class="hint"><text class="hint-text">进度每 5 秒自动保存</text></view>
     </view>
   </view>
 </view>

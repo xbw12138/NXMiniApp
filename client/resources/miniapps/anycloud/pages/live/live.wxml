@@ -75,9 +75,9 @@
     </scroll-view>
 
     <view class="hintbar">
-      <text class="hint">A 播放频道</text>
-      <text class="hint">B 返回</text>
-      <text class="hint">分组标签可筛选频道</text>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">播放频道</text></view>
+      <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><text class="hint-text">分组标签可筛选频道</text></view>
     </view>
   </view>
 </view>

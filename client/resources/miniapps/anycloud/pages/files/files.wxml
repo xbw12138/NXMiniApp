@@ -17,9 +17,10 @@
       </view>
       <view class="actions">
         <view class="chip" bindtap="goUp"><text class="chip-text">上一级</text></view>
-        <view class="chip" bindtap="onRefresh"><text class="chip-text">刷新</text></view>
         <view class="chip" bindtap="goSearch"><text class="chip-text">搜索</text></view>
-        <view class="chip" bindtap="toggleCreate"><text class="chip-text">{{panel ? '收起' : '新建文件夹'}}</text></view>
+        <view class="chip" bindtap="toggleCreate"><text class="chip-text">{{panel ? '收起' : '新建'}}</text></view>
+        <view class="chip" bindtap="onRefresh"><text class="chip-text">刷新</text></view>
+        <view class="chip" bindtap="toggleView"><text class="chip-text">{{viewMode === 'grid' ? '列表' : '网格'}}</text></view>
       </view>
     </view>
 
@@ -45,22 +46,46 @@
     </view>
 
     <scroll-view class="scroll" scroll-y="{{true}}">
-      <view wx:for="{{items}}" wx:key="path"
-            class="row" autofocus="{{index === 0}}"
-            data-index="{{index}}" bindtap="onItem">
-        <view class="badge badge-{{item.kind}}"><text class="badge-text-label">{{item.badge}}</text></view>
-        <view class="row-main">
-          <text class="row-name">{{item.name}}</text>
-          <text class="row-meta">{{item.metaText}}</text>
+      <!-- 网格：4 列海报卡（原版默认视图） -->
+      <block wx:if="{{viewMode === 'grid'}}">
+        <view wx:for="{{gridRows}}" wx:key="index" class="grid-row">
+          <view wx:for="{{item.items}}" wx:for-item="cell" wx:key="path"
+                class="card" data-index="{{item.index + index}}" bindtap="onItem">
+            <view class="card-cover badge-{{cell.kind}}">
+              <text class="card-glyph">{{cell.badge}}</text>
+            </view>
+            <view class="card-text">
+              <text class="card-name">{{cell.cardName}}</text>
+              <view class="card-foot">
+                <text class="card-meta">{{cell.metaText}}</text>
+                <view class="card-more" catchtap="onMore" data-index="{{item.index + index}}">
+                  <text class="card-more-text">⋯</text>
+                </view>
+              </view>
+            </view>
+          </view>
         </view>
-        <view class="row-action" catchtap="onMore" data-index="{{index}}">
-          <text class="row-action-text">⋯</text>
+      </block>
+
+      <!-- 列表：单列紧凑行 -->
+      <block wx:else>
+        <view wx:for="{{items}}" wx:key="path"
+              class="row" autofocus="{{index === 0}}"
+              data-index="{{index}}" bindtap="onItem">
+          <view class="badge badge-{{item.kind}}"><text class="badge-text-label">{{item.badge}}</text></view>
+          <view class="row-main">
+            <text class="row-name">{{item.name}}</text>
+            <text class="row-meta">{{item.metaText}}</text>
+          </view>
+          <view class="row-action" catchtap="onMore" data-index="{{index}}">
+            <text class="row-action-text">⋯</text>
+          </view>
         </view>
-      </view>
+      </block>
 
       <view class="empty" wx:if="{{items.length === 0 && !loading}}">
         <text class="empty-title">{{errMsg ? '读取失败' : (sources.length === 0 ? '还没有数据源' : '这个目录是空的')}}</text>
-        <text class="empty-text">{{errMsg ? errMsg : (sources.length === 0 ? '到「设置」里添加云端网盘 / WebDAV / SMB / 本地目录' : '按 A 刷新试试')}}</text>
+        <text class="empty-text">{{errMsg ? errMsg : (sources.length === 0 ? '到「我的」里添加云端网盘 / WebDAV / SMB / 本地目录' : '按 A 刷新试试')}}</text>
         <view class="actions" wx:if="{{errMsg}}">
           <view class="chip chip-on" bindtap="retry"><text class="chip-on-text">重试</text></view>
         </view>
@@ -71,9 +96,9 @@
     </scroll-view>
 
     <view class="hintbar">
-      <text class="hint">A 打开</text>
-      <text class="hint">B 返回上一级</text>
-      <text class="hint">⋯ 收藏 / 下载 / 重命名 / 删除</text>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">打开</text></view>
+      <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回上一级</text></view>
+      <view class="hint"><view class="key"><text class="key-text">⋯</text></view><text class="hint-text">收藏</text></view><view class="hint"><text class="hint-text">下载</text></view><view class="hint"><text class="hint-text">重命名</text></view><view class="hint"><text class="hint-text">删除</text></view>
     </view>
   </view>
 </view>

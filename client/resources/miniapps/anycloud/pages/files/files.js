@@ -16,13 +16,16 @@ Page({
     panel: false,
     panelMode: 'mkdir',
     panelTitle: '',
-    panelValue: ''
+    panelValue: '',
+    viewMode: 'grid',
+    gridRows: []
   },
 
   onLoad(query) {
     var app = getApp();
     var src = app.currentSource(query && query.sourceId);
     var path = (query && query.path) ? decodeURIComponent(query.path) : '/';
+    this.setData({ viewMode: app.settings().viewMode || 'grid' });
     this.renderSources();
     if (!src) {
       this.setData({
@@ -100,6 +103,7 @@ Page({
       self.setData({
         loading: false,
         items: items,
+        gridRows: self.buildGrid(items),
         subtitle: items.length + ' 项（' + dirs + ' 个文件夹）'
       });
     }).catch(function (err) {
@@ -108,10 +112,41 @@ Page({
       self.setData({
         loading: false,
         items: [],
+        gridRows: [],
         subtitle: '读取失败',
         errMsg: msg
       });
     });
+  },
+
+  // 网格视图：容器不支持 flex-wrap，所以按 4 列提前分行
+  buildGrid(items) {
+    var rows = [];
+    var cells = [];
+    for (var i = 0; i < (items || []).length; i++) {
+      var it = items[i];
+      // 网格卡片只有一栏宽度，长文件名先截断，避免溢出到相邻卡片
+      var name = it.name || '';
+      cells.push({
+        name: it.name,
+        cardName: name.length > 16 ? name.slice(0, 16) + '…' : name,
+        metaText: it.metaText,
+        kind: it.kind,
+        badge: it.badge,
+        path: it.path
+      });
+    }
+    for (var k = 0; k < cells.length; k += 4) {
+      rows.push({ index: k, items: cells.slice(k, k + 4) });
+    }
+    return rows;
+  },
+
+  toggleView() {
+    var app = getApp();
+    var next = this.data.viewMode === 'grid' ? 'list' : 'grid';
+    this.setData({ viewMode: next });
+    app.patchSettings({ viewMode: next });
   },
 
   onRefresh() {

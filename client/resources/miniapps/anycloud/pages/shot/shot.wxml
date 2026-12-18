@@ -44,9 +44,9 @@
     </scroll-view>
 
     <view class="hintbar">
-      <text class="hint">A 查看</text>
-      <text class="hint">B 返回</text>
-      <text class="hint">预览时可左右切换</text>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">查看</text></view>
+      <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+      <view class="hint"><text class="hint-text">预览时可左右切换</text></view>
     </view>
   </view>
 </view>

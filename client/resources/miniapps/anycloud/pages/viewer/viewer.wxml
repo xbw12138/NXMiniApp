@@ -61,7 +61,7 @@
     </view>
 
     <view class="hintbar">
-      <text class="hint">{{pathText}}</text>
+      <view class="hint"><text class="hint-text">{{pathText}}</text></view>
     </view>
   </view>
 </view>

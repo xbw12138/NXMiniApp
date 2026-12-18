@@ -100,8 +100,8 @@
     </view>
 
     <view class="hintbar">
-      <text class="hint">A 输入框会弹出系统键盘</text>
-      <text class="hint">先测试连接再保存，排查更省事</text>
+      <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">输入框会弹出系统键盘</text></view>
+      <view class="hint"><text class="hint-text">先测试连接再保存，排查更省事</text></view>
     </view>
   </view>
 </view>
