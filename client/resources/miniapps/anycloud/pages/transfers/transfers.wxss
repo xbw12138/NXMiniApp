@@ -1,5 +1,48 @@
 /* 传输页：对齐原版（页面内边距 24/48/20/48，卡片 16 圆角） */
 
+/* 多选条：38 高、10 圆角、浅灰底（原版 buildSelectBar 的尺寸） */
+.selbar {
+  flex-direction: row;
+  align-items: center;
+  height: 38px;
+  margin: 0 48px 10px 48px;
+  padding: 0 14px 0 14px;
+  border-radius: 10px;
+  background-color: #f0f2f5;
+}
+
+.seltext {
+  flex: 1;
+  font-size: 13px;
+  color: #1c1e22;
+}
+
+.selbtn {
+  height: 26px;
+  padding-left: 12px;
+  padding-right: 12px;
+  margin-left: 8px;
+  border-radius: 13px;
+  background-color: #ffffff;
+  align-items: center;
+  justify-content: center;
+}
+
+.selbtn-text {
+  font-size: 13px;
+  color: #14be8c;
+}
+
+.pick {
+  font-size: 14px;
+  color: #c8ccd2;
+  margin-right: 10px;
+}
+
+.pick-on {
+  color: #14be8c;
+}
+
 .tpage {
   padding: 24px 48px 20px 48px;
 }

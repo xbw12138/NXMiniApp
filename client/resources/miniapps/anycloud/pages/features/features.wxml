@@ -1,0 +1,127 @@
+<view class="page">
+  <view class="subhead">
+    <text class="subhead-title">功能介绍</text>
+    <text class="subhead-hint">B 返回</text>
+  </view>
+  <view class="divider"></view>
+
+  <scroll-view class="scroll" scroll-y="{{true}}">
+    <view class="feat">
+      <text class="intro">把网盘搬上 Switch：浏览文件、上传与下载、在线播放、查看图片、打开 PDF / 文本，并内置网络日志便于排查问题。</text>
+
+      <view class="frow">
+        <view class="ftile">
+          <view class="ficon ic-blue"><text class="ficon-text">☁</text></view>
+          <view class="fcol">
+            <text class="ftitle">多网盘支持</text>
+            <text class="fdesc">夸克、阿里、115 与百度网盘，随时一键切换</text>
+          </view>
+        </view>
+        <view class="fgap"></view>
+        <view class="ftile">
+          <view class="ficon ic-purple"><text class="ficon-text">▣</text></view>
+          <view class="fcol">
+            <text class="ftitle">扫码登录</text>
+            <text class="fdesc">手机 App 扫码登录，凭据只保存在本机</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="frow">
+        <view class="ftile">
+          <view class="ficon ic-green"><text class="ficon-text">▤</text></view>
+          <view class="fcol">
+            <text class="ftitle">文件浏览</text>
+            <text class="fdesc">网格与列表两种视图，按时间或名称排序</text>
+          </view>
+        </view>
+        <view class="fgap"></view>
+        <view class="ftile">
+          <view class="ficon ic-orange"><text class="ficon-text">✎</text></view>
+          <view class="fcol">
+            <text class="ftitle">文件管理</text>
+            <text class="fdesc">新建文件夹、重命名与删除</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="frow">
+        <view class="ftile">
+          <view class="ficon ic-orange"><text class="ficon-text">▶</text></view>
+          <view class="fcol">
+            <text class="ftitle">视频播放</text>
+            <text class="fdesc">硬解直连，网盘直链与本地文件都能播</text>
+          </view>
+        </view>
+        <view class="fgap"></view>
+        <view class="ftile">
+          <view class="ficon ic-pink"><text class="ficon-text">»</text></view>
+          <view class="fcol">
+            <text class="ftitle">倍速播放</text>
+            <text class="fdesc">0.75x 到 2.0x，退出后仍保留</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="frow">
+        <view class="ftile">
+          <view class="ficon ic-blue"><text class="ficon-text">◔</text></view>
+          <view class="fcol">
+            <text class="ftitle">记忆进度</text>
+            <text class="fdesc">自动记录播放位置，下次从上次处继续</text>
+          </view>
+        </view>
+        <view class="fgap"></view>
+        <view class="ftile">
+          <view class="ficon ic-teal"><text class="ficon-text">▭</text></view>
+          <view class="fcol">
+            <text class="ftitle">外挂字幕</text>
+            <text class="fdesc">自动匹配同目录 SRT / ASS / SSA / VTT 字幕</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="frow">
+        <view class="ftile">
+          <view class="ficon ic-purple"><text class="ficon-text">≡</text></view>
+          <view class="fcol">
+            <text class="ftitle">音轨与倍速</text>
+            <text class="fdesc">播放设置里切换音轨、字幕与播放速度</text>
+          </view>
+        </view>
+        <view class="fgap"></view>
+        <view class="ftile">
+          <view class="ficon ic-green"><text class="ficon-text">◫</text></view>
+          <view class="fcol">
+            <text class="ftitle">图片查看</text>
+            <text class="fdesc">原图加载，预览时可左右翻页</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="frow">
+        <view class="ftile">
+          <view class="ficon ic-teal"><text class="ficon-text">▤</text></view>
+          <view class="fcol">
+            <text class="ftitle">文档阅读</text>
+            <text class="fdesc">直接打开文本与 PDF，分页阅读并记住位置</text>
+          </view>
+        </view>
+        <view class="fgap"></view>
+        <view class="ftile">
+          <view class="ficon ic-green"><text class="ficon-text">↓</text></view>
+          <view class="fcol">
+            <text class="ftitle">下载到本机</text>
+            <text class="fdesc">保存到 SD 卡，支持队列、多选与失败重试</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view class="hline"></view>
+  <view class="hintbar">
+    <view class="hint" bindtap="goBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
+  </view>
+</view>

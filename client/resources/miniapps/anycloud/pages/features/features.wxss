@@ -1,0 +1,73 @@
+/* 功能介绍：两列能力磁贴（图标 56 圆角方块 + 标题 17 + 说明 13） */
+
+.feat {
+  padding: 8px 40px 24px 40px;
+}
+
+.intro {
+  font-size: 13px;
+  line-height: 20px;
+  color: #848a94;
+  margin-bottom: 14px;
+}
+
+.frow {
+  flex-direction: row;
+  margin-bottom: 10px;
+}
+
+.fgap {
+  width: 16px;
+}
+
+.ftile {
+  width: 592px;
+  height: 92px;
+  border-radius: 16px;
+  background-color: #ffffff;
+  padding: 0 18px 0 18px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.ficon {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  align-items: center;
+  justify-content: center;
+  margin-right: 14px;
+}
+
+.ficon-text {
+  font-size: 24px;
+}
+
+.ic-blue { background-color: #e8f1ff; }
+.ic-blue .ficon-text { color: #4096ff; }
+.ic-green { background-color: #e4f6ec; }
+.ic-green .ficon-text { color: #00a676; }
+.ic-orange { background-color: #ffefe6; }
+.ic-orange .ficon-text { color: #ff844c; }
+.ic-pink { background-color: #fdeaf0; }
+.ic-pink .ficon-text { color: #e8608e; }
+.ic-purple { background-color: #f0ecff; }
+.ic-purple .ficon-text { color: #9678ff; }
+.ic-teal { background-color: #e4f5f5; }
+.ic-teal .ficon-text { color: #2ba7a7; }
+
+.fcol {
+  width: 486px;
+  flex-direction: column;
+}
+
+.ftitle {
+  font-size: 17px;
+  color: #1c1e22;
+}
+
+.fdesc {
+  font-size: 13px;
+  color: #848a94;
+  margin-top: 4px;
+}

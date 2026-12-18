@@ -1,0 +1,129 @@
+<view class="page">
+  <view class="subhead">
+    <text class="subhead-title">操作指南</text>
+    <text class="subhead-hint">B 返回</text>
+  </view>
+  <view class="divider"></view>
+
+  <scroll-view class="scroll" scroll-y="{{true}}">
+    <view class="guide">
+      <text class="intro">下面按页面列出全部按键。用「/」分隔的两个按键作用相同。</text>
+
+      <view class="gcard">
+        <text class="gtitle">通用操作</text>
+        <view class="grow">
+          <text class="gkey">十字键 / 左摇杆</text>
+          <text class="gdesc">移动焦点，进入文件夹或选中卡片</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">A</text>
+          <text class="gdesc">确认 / 打开选中的项目</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">B</text>
+          <text class="gdesc">返回上一级；在栏目首页按 B 会询问是否退出</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">顶部标签</text>
+          <text class="gdesc">焦点移到标签即切换栏目（最近 / 全部文件 / 收藏 / 传输 / 我的）</text>
+        </view>
+      </view>
+
+      <view class="gcard">
+        <text class="gtitle">文件列表</text>
+        <view class="grow">
+          <text class="gkey">A</text>
+          <text class="gdesc">打开文件夹，或播放视频、查看图片</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">B</text>
+          <text class="gdesc">返回上一级目录</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">Y</text>
+          <text class="gdesc">切换排序方式（修改时间 / 名称）</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">⋯</text>
+          <text class="gdesc">更多操作：收藏、下载到 SD 卡、重命名、删除、信息</text>
+        </view>
+      </view>
+
+      <view class="gcard">
+        <text class="gtitle">传输管理</text>
+        <view class="grow">
+          <text class="gkey">Y</text>
+          <text class="gdesc">进入 / 退出多选，选中后可批量删除</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">A</text>
+          <text class="gdesc">打开任务菜单：暂停、继续、重试、详情、删除</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">B</text>
+          <text class="gdesc">退出多选或返回</text>
+        </view>
+      </view>
+
+      <view class="gcard">
+        <text class="gtitle">视频播放</text>
+        <view class="grow">
+          <text class="gkey">A</text>
+          <text class="gdesc">播放 / 暂停</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">Y</text>
+          <text class="gdesc">切换全屏</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">LT / RT</text>
+          <text class="gdesc">快退 / 快进 1 分钟</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">＋</text>
+          <text class="gdesc">展开 / 收起播放列表</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">播放设置</text>
+          <text class="gdesc">切换音轨、字幕与倍速，进度每 5 秒自动保存</text>
+        </view>
+      </view>
+
+      <view class="gcard">
+        <text class="gtitle">预览阅读</text>
+        <view class="grow">
+          <text class="gkey">左 / 右</text>
+          <text class="gdesc">上一页 / 下一页（图片与分页文档）</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">A</text>
+          <text class="gdesc">翻页或播放当前项</text>
+        </view>
+        <view class="gline"></view>
+        <view class="grow">
+          <text class="gkey">B</text>
+          <text class="gdesc">返回列表，阅读位置会自动记住</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view class="hline"></view>
+  <view class="hintbar">
+    <view class="hint" bindtap="goBack"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
+  </view>
+</view>

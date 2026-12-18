@@ -107,25 +107,8 @@ Page({
 
   openConfig() { wx.navigateTo({ url: '/pages/config/config' }); },
   openAbout() { wx.navigateTo({ url: '/pages/about/about' }); },
-
-  showFeatures() {
-    getApp().alert('功能介绍',
-      '把云端网盘、WebDAV / SMB 与 SD 卡统一成一个入口：\n\n' +
-      '· 网盘：夸克 / 阿里云盘 / 115 / 百度扫码登录，Jellyfin 账号登录\n' +
-      '· 在线播放：支持续播、音轨、外挂字幕、倍速\n' +
-      '· 传输：分片 Range 下载，支持暂停与断点续传\n' +
-      '· 阅读：图片 / 文本 / PDF\n' +
-      '· 记录：最近播放、收藏与书架');
-  },
-
-  showControls() {
-    getApp().alert('操作指南',
-      '· 十字键移动焦点，A 确定，B 返回\n' +
-      '· 焦点移到顶部标签即自动切页，不用再按 A\n' +
-      '· 文件条目右侧 ⋯ 打开收藏 / 下载 / 重命名 / 删除\n' +
-      '· 最近页的副标签在内容区按上即可回到标签栏\n' +
-      '· 传输页点任务卡片可暂停 / 继续 / 删除');
-  },
+  showFeatures() { wx.navigateTo({ url: '/pages/features/features' }); },
+  showControls() { wx.navigateTo({ url: '/pages/guide/guide' }); },
 
   goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },
   // 当前页自己的标签也要能接收焦点，避免从内容按上时跳到隔壁标签

@@ -7,6 +7,8 @@
     "pages/settings/settings",
     "pages/config/config",
     "pages/about/about",
+    "pages/features/features",
+    "pages/guide/guide",
     "pages/player/player",
     "pages/viewer/viewer",
     "pages/source/source",

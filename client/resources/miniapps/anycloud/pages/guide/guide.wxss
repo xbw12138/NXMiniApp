@@ -1,0 +1,50 @@
+/* 操作指南：分组卡片 + 左键位右说明（对齐原版 InfoPage） */
+
+.guide {
+  padding: 8px 40px 24px 40px;
+}
+
+.intro {
+  font-size: 13px;
+  line-height: 20px;
+  color: #848a94;
+  margin-bottom: 14px;
+}
+
+.gcard {
+  border-radius: 16px;
+  background-color: #ffffff;
+  padding: 14px 20px 6px 20px;
+  margin-bottom: 10px;
+  flex-direction: column;
+}
+
+.gtitle {
+  font-size: 15px;
+  color: #1c1e22;
+  font-weight: bold;
+  margin-bottom: 6px;
+}
+
+.grow {
+  flex-direction: row;
+  align-items: center;
+  height: 46px;
+}
+
+.gkey {
+  width: 170px;
+  font-size: 14px;
+  color: #848a94;
+}
+
+.gdesc {
+  flex: 1;
+  font-size: 15px;
+  color: #1c1e22;
+}
+
+.gline {
+  height: 1px;
+  background-color: #eef0f3;
+}

@@ -11,6 +11,8 @@ Page({
     activeCount: 0,
     finishedCount: 0,
     activeSummary: '',
+    selecting: false,
+    selectedCount: 0,
     dir: ''
   },
 
@@ -79,12 +81,19 @@ Page({
       if (isActive) active.push(entry);
       else finished.push(entry);
     }
+    var selected = this.selected || {};
+    for (var k = 0; k < active.length; k++) active[k].checked = !!selected[active[k].id];
+    for (var m = 0; m < finished.length; m++) finished[m].checked = !!selected[finished[m].id];
+    var picked = 0;
+    for (var key in selected) if (selected[key]) picked++;
     this.setData({
       active: active,
       finished: finished,
       activeCount: active.length,
       finishedCount: finished.length,
       activeSummary: running > 0 ? running + ' 个下载中' : '等待开始',
+      selecting: this.data.selecting,
+      selectedCount: picked,
       dir: app.settings().downloadDir
     });
   },
@@ -118,23 +127,90 @@ Page({
     });
   },
 
+  // Y 进入 / 退出多选（原版同款）
+  onKeyDown(e) {
+    var key = (e && e.key) || '';
+    if (key === 'y') {
+      this.toggleSelecting();
+      return true;
+    }
+    return false;
+  },
+
+  toggleSelecting() {
+    this.selecting = !this.data.selecting;
+    if (!this.selecting) this.selected = {};
+    this.setData({ selecting: this.selecting });
+    this.refresh();
+  },
+
+  togglePick(id) {
+    this.selected = this.selected || {};
+    this.selected[id] = !this.selected[id];
+    this.refresh();
+  },
+
+  deleteSelected() {
+    var app = getApp();
+    var self = this;
+    var ids = [];
+    var selected = this.selected || {};
+    for (var key in selected) if (selected[key]) ids.push(key);
+    if (!ids.length) {
+      app.toast('先选中要删除的任务');
+      return;
+    }
+    app.confirm('删除任务', '确定删除选中的 ' + ids.length + ' 个任务吗？已下载的部分会一并清理。', function () {
+      for (var i = 0; i < ids.length; i++) {
+        app.removeTransfer(ids[i]);
+        if (self.runningId === ids[i]) {
+          self.runningId = '';
+          self.busy = false;
+        }
+      }
+      self.selected = {};
+      self.selecting = false;
+      self.setData({ selecting: false });
+      app.toast('已删除 ' + ids.length + ' 个任务');
+      self.refresh();
+    });
+  },
+
   // 原版按 A 打开任务菜单，这里点行卡片就是同一个入口
   onTask(e) {
     var id = e.currentTarget.dataset.id;
     var status = e.currentTarget.dataset.status;
-    var self = this;
+    if (this.data.selecting) {
+      this.togglePick(id);
+      return;
+    }
+    var app = getApp();
+    var list = app.transfers();
+    var task = null;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) task = list[i];
     var options = [];
-    if (status === 'running' || status === 'waiting') options = ['暂停', '删除'];
-    else if (status === 'paused' || status === 'error') options = ['继续', '删除'];
-    else options = ['删除'];
+    if (status === 'running' || status === 'waiting') options = ['暂停', '任务详情', '删除'];
+    else if (status === 'error') options = ['重试', '任务详情', '删除'];
+    else if (status === 'paused') options = ['继续', '任务详情', '删除'];
+    else options = ['任务详情', '删除'];
+    var self = this;
     wx.showActionSheet({
       alertText: '传输任务',
       itemList: options,
       success: function (res) {
         var label = options[res.tapIndex];
         if (label === '暂停') self.onPause({ currentTarget: { dataset: { id: id } } });
-        else if (label === '继续') self.onResume({ currentTarget: { dataset: { id: id } } });
+        else if (label === '继续' || label === '重试') self.onResume({ currentTarget: { dataset: { id: id } } });
         else if (label === '删除') self.onRemove({ currentTarget: { dataset: { id: id } } });
+        else if (label === '任务详情' && task) {
+          app.alert(task.name,
+            '状态：' + (task.status === 'done' ? '已完成' : (task.status === 'error' ? '传输失败' :
+              (task.status === 'paused' ? '已暂停' : (task.status === 'running' ? '下载中' : '等待中')))) + '\n' +
+            '进度：' + app.fmtSize(task.written) + (task.size > 0 ? ' / ' + app.fmtSize(task.size) : '') + '\n' +
+            '保存到：' + task.dest + '\n' +
+            '数据源：' + (task.sourceName || '') + '\n' +
+            (task.error ? ('错误：' + task.error) : ''));
+        }
       }
     });
   },

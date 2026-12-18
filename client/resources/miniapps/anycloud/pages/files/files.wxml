@@ -16,6 +16,7 @@
     <text class="count">{{countText}}</text>
     <view class="ico" bindtap="goUp"><text class="ico-text">↑</text></view>
     <view class="ico-word" bindtap="goSearch"><text class="ico-word-text">搜索</text></view>
+    <view class="ico-word" bindtap="toggleSort"><text class="ico-word-text">{{sortMode === 'time' ? '时间' : '名称'}}</text></view>
     <view class="ico" bindtap="toggleView"><text class="ico-text">{{viewMode === 'grid' ? '≡' : '▦'}}</text></view>
     <view class="ico" bindtap="onRefresh"><text class="ico-text">↻</text></view>
     <view class="ico" bindtap="toggleCreate"><text class="ico-text">＋</text></view>
@@ -89,7 +90,8 @@
 
   <view class="hline"></view>
   <view class="hintbar">
-    <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
-    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
+    <view class="hint"><text class="hint-text">Y 排序</text></view>
+    <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">上一级</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">打开</text></view>
   </view>
 </view>

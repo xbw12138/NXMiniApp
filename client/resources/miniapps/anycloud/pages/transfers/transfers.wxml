@@ -11,6 +11,12 @@
 
   <view class="divider"></view>
 
+  <view class="selbar" wx:if="{{selecting}}">
+    <text class="seltext">已选 {{selectedCount}} 项</text>
+    <view class="selbtn" bindtap="deleteSelected"><text class="selbtn-text">删除选中</text></view>
+    <view class="selbtn" bindtap="toggleSelecting"><text class="selbtn-text">完成</text></view>
+  </view>
+
   <scroll-view class="scroll" scroll-y="{{true}}">
     <view class="tpage">
       <block wx:if="{{activeCount > 0}}">
@@ -22,6 +28,7 @@
         <view wx:for="{{active}}" wx:key="id" class="tcard"
               data-id="{{item.id}}" data-status="{{item.status}}" bindtap="onTask" autofocus="{{index === 0}}">
           <view class="tcard-top">
+            <text wx:if="{{selecting}}" class="pick {{item.checked ? 'pick-on' : ''}}">●</text>
             <text class="tname">{{item.name}}</text>
             <text class="tpct st-{{item.color}}">{{item.percent}}%</text>
           </view>
@@ -41,6 +48,7 @@
         <view wx:for="{{finished}}" wx:key="id" class="fcard"
               data-id="{{item.id}}" data-status="{{item.status}}" bindtap="onTask">
           <view class="frow">
+            <text wx:if="{{selecting}}" class="pick {{item.checked ? 'pick-on' : ''}}">●</text>
             <text class="dot st-{{item.color}}">●</text>
             <text class="fname">{{item.name}}</text>
             <text class="fstatus st-{{item.color}}">{{item.statusText}}</text>
@@ -64,7 +72,8 @@
 
   <view class="hline"></view>
   <view class="hintbar">
+    <view class="hint" bindtap="toggleSelecting"><text class="hint-text">Y 多选</text></view>
     <view class="hint"><view class="key"><text class="key-text">B</text></view><text class="hint-text">返回</text></view>
-    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">确定</text></view>
+    <view class="hint"><view class="key"><text class="key-text">A</text></view><text class="hint-text">任务菜单</text></view>
   </view>
 </view>

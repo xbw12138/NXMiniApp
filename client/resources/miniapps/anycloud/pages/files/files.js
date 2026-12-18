@@ -19,7 +19,8 @@ Page({
     panelTitle: '',
     panelValue: '',
     viewMode: 'grid',
-    gridRows: []
+    gridRows: [],
+    sortMode: 'time'
   },
 
   onLoad(query) {
@@ -97,7 +98,7 @@ Page({
       crumbs: (source.name || source.type) + ' · ' + app.displayPath(dir)
     });
     app.listDir(source, dir).then(function (raw) {
-      var items = app.decorate(raw);
+      var items = self.sortItems(app.decorate(raw));
       for (var i = 0; i < items.length; i++) {
         if (app.isFavorite(source.id, items[i].path)) items[i].metaText = '★ ' + items[i].metaText;
       }
@@ -156,6 +157,45 @@ Page({
     var next = this.data.viewMode === 'grid' ? 'list' : 'grid';
     this.setData({ viewMode: next });
     app.patchSettings({ viewMode: next });
+  },
+
+  // 排序：修改时间（新的在前）或名称（目录优先）
+  sortItems(items) {
+    var list = (items || []).slice();
+    if (this.data.sortMode === 'name') return list;
+    list.sort(function (a, b) {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      return (b.mtime || 0) - (a.mtime || 0);
+    });
+    return list;
+  },
+
+  toggleSort() {
+    var next = this.data.sortMode === 'time' ? 'name' : 'time';
+    this.setData({ sortMode: next });
+    var items = this.sortItems(this.data.items);
+    this.setData({ items: items, gridRows: this.buildGrid(items) });
+    getApp().toast(next === 'time' ? '按修改时间排序' : '按名称排序');
+  },
+
+  // 页面级按键：Y 切换排序，B 返回上一级目录（根目录再交回容器）
+  onKeyDown(e) {
+    var key = (e && e.key) || '';
+    if (key === 'y') {
+      this.toggleSort();
+      return true;
+    }
+    if (key === 'b') {
+      if (this.data.panel) {
+        this.cancelPanel();
+        return true;
+      }
+      if (this.data.path !== '/') {
+        this.goUp();
+        return true;
+      }
+    }
+    return false;
   },
 
   onRefresh() {
