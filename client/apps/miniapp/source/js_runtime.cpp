@@ -5710,6 +5710,8 @@ void JsRuntime::drainJobs() {
 
 void JsRuntime::reportScriptError(const std::string& message, bool rejection) {
     brls::Logger::error("miniapp js [{}]: {}", rejection ? "unhandledRejection" : "error", message);
+    // 调试面板的 JS 日志页也保留异常，真机上不用连 nxlink 就能看到。
+    appendDebugLog(2, 1, std::string(rejection ? "[未处理拒绝] " : "[异常] ") + message);
     if (!context || insideErrorHandler) return;
     const auto& list = rejection ? rejectionCallbacks : errorCallbacks;
     if (list.empty()) return;

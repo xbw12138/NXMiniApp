@@ -5242,7 +5242,10 @@ void MiniappView::drawDebugPanel(NVGcontext* vg, float width, float height) {
         if (current && current->runtime) {
             const auto entries = current->runtime->debugEntries(600);
             for (const auto& entry : entries) {
-                if (entry.kind == kind) lines.push_back({entry.text, entry.level});
+                // JS 页同时显示 console 输出与未捕获异常。
+                const bool match = debugTab == 0 ? (entry.kind == 0 || entry.kind == 1)
+                                                 : entry.kind == kind;
+                if (match) lines.push_back({entry.text, entry.level});
             }
         }
         if (debugTab == 2) {
