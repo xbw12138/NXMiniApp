@@ -63,11 +63,8 @@ Page({
     for (var i = 0; i < list.length; i++) {
       if (list[i].checked === undefined) list[i].checked = false;
     }
-    // 复刻 borealis Dropdown：面板高 = 行数×60 + 头部 70 + 列表上下 40，
-    // 最多占内容区 73%，整体贴底（下方留 78 给按键条）
-    var height = list.length * 60 + 150;
-    if (height > 525) height = 525;
-    var top = 642 - height;
+    // 复刻 borealis Dropdown：面板贴底，高 = 头部 65 + 行数×60 + 底部 53
+    var top = 602 - list.length * 60;
     if (top < 110) top = 110;
     this.setData({
       dialogOn: true,

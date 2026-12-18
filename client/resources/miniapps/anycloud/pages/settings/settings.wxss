@@ -53,8 +53,9 @@
   position: absolute;
   left: 0;
   width: 1280px;
-  border-radius: 12px;
-  background-color: #f7f8fa;
+  border-radius: 0;
+  background-color: #ebebeb;
+  padding-bottom: 53px;
   flex-direction: column;
 }
 
@@ -75,7 +76,7 @@
 
 .dlg-body {
   flex-direction: column;
-  padding: 40px 232px 40px 232px;
+  padding: 0 232px 0 232px;
 }
 
 .dlg-row {
@@ -113,5 +114,6 @@
 
 .dline-row {
   height: 1px;
+  margin-left: 16px;
   background-color: #dfe1e4;
 }
