@@ -83,7 +83,7 @@
       <view class="dlg-body">
         <block wx:for="{{dialogRows}}" wx:key="value">
           <view class="dlg-row" data-value="{{item.value}}" bindtap="onDialogPick" autofocus="{{index === 0}}">
-            <text class="dlg-label">{{item.label}}</text>
+            <text class="dlg-label {{item.checked ? 'dlg-label-on' : ''}}">{{item.label}}</text>
             <view wx:if="{{item.checked}}" class="dlg-check"><text class="dlg-check-text">✓</text></view>
           </view>
           <view class="dline-row" wx:if="{{index < dialogRows.length - 1}}"></view>

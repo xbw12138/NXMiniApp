@@ -63,9 +63,12 @@ Page({
     for (var i = 0; i < list.length; i++) {
       if (list[i].checked === undefined) list[i].checked = false;
     }
-    // 原版是从底部升起的整宽面板：按内容估算高度，贴底摆放，最少留到顶栏下方
-    var top = 720 - (105 + list.length * 59);
-    if (top < 120) top = 120;
+    // 复刻 borealis Dropdown：面板高 = 行数×60 + 头部 70 + 列表上下 40，
+    // 最多占内容区 73%，整体贴底（下方留 78 给按键条）
+    var height = list.length * 60 + 150;
+    if (height > 525) height = 525;
+    var top = 642 - height;
+    if (top < 110) top = 110;
     this.setData({
       dialogOn: true,
       dialogTitle: title,

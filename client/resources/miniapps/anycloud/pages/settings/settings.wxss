@@ -53,16 +53,17 @@
   position: absolute;
   left: 0;
   width: 1280px;
-  border-radius: 18px;
-  background-color: #f0f2f5;
-  padding-bottom: 20px;
+  border-radius: 12px;
+  background-color: #f7f8fa;
   flex-direction: column;
 }
 
 .dlg-title {
-  font-size: 20px;
+  font-size: 24px;
   color: #1c1e22;
-  padding: 22px 34px 20px 59px;
+  padding: 18px 0 18px 0;
+  margin-left: 65px;
+  margin-right: 65px;
 }
 
 .dline {
@@ -74,35 +75,39 @@
 
 .dlg-body {
   flex-direction: column;
-  padding: 0 230px 0 246px;
+  padding: 40px 232px 40px 232px;
 }
 
 .dlg-row {
-  height: 59px;
-  border-radius: 10px;
-  padding-left: 14px;
-  padding-right: 10px;
+  height: 60px;
+  border-radius: 12px;
+  padding-left: 16px;
+  padding-right: 16px;
   flex-direction: row;
   align-items: center;
 }
 
 .dlg-label {
   flex: 1;
-  font-size: 18px;
+  font-size: 20px;
   color: #1c1e22;
 }
 
+.dlg-label-on {
+  color: #14be8c;
+}
+
 .dlg-check {
-  width: 24px;
-  height: 24px;
-  border-radius: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
   background-color: #14be8c;
   align-items: center;
   justify-content: center;
 }
 
 .dlg-check-text {
-  font-size: 14px;
+  font-size: 16px;
   color: #ffffff;
 }
 
