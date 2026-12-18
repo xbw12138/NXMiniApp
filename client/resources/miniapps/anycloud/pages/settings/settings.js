@@ -135,18 +135,62 @@ Page({
     var self = this;
     wx.showActionSheet({
       alertText: '清理本地记录',
-      itemList: ['清空最近播放', '清空收藏', '清空传输任务', '清空网络日志'],
+      itemList: ['清空最近播放', '清空收藏', '清空传输任务', '清空网络日志', '清空阅读进度'],
       success: function (res) {
         if (res.tapIndex === 0) { app.clearRecents(); app.toast('已清空最近播放'); }
         else if (res.tapIndex === 1) { app.clearFavorites(); app.toast('已清空收藏'); }
         else if (res.tapIndex === 2) { app.saveTransfers([]); app.toast('已清空传输任务'); }
         else if (res.tapIndex === 3) { app.clearHttpLog(); app.toast('已清空网络日志'); }
+        else if (res.tapIndex === 4) { app.clearReading(); app.toast('已清空阅读进度'); }
         self.reload();
       }
     });
   },
 
+  // ---------- 配置备份 ----------
+
+  exportBackup() {
+    var app = getApp();
+    try {
+      var path = app.exportBackup();
+      app.alert('备份完成', '已保存到：\n' + path +
+        '\n\n包含数据源、下载设置与收藏。\n云端网盘的登录状态建议恢复后重新扫码。');
+    } catch (e) {
+      app.alert('备份失败', (e && e.message) || '请检查 SD 卡空间');
+    }
+  },
+
+  importBackup() {
+    var app = getApp();
+    var self = this;
+    var list = app.listBackups();
+    if (!list.length) {
+      app.alert('没有找到备份', '请把 anycloud-backup-*.json 放到下载目录：\n' + app.backupDir());
+      return;
+    }
+    var options = [];
+    for (var i = 0; i < list.length && i < 10; i++) options.push(list[i].name);
+    wx.showActionSheet({
+      alertText: '选择要恢复的备份',
+      itemList: options,
+      success: function (res) {
+        var target = list[res.tapIndex];
+        if (!target) return;
+        app.confirm('恢复配置', '将用备份覆盖当前数据源、设置与收藏，确定吗？', function () {
+          try {
+            var count = app.importBackup(target.path);
+            app.toast('已恢复 ' + count + ' 个数据源');
+            self.reload();
+          } catch (e) {
+            app.alert('恢复失败', (e && e.message) || '备份文件可能已损坏');
+          }
+        });
+      }
+    });
+  },
+
   openLogs() { wx.navigateTo({ url: '/pages/logs/logs' }); },
+  openLive() { wx.navigateTo({ url: '/pages/live/live' }); },
 
   about() {
     var app = getApp();

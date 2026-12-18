@@ -56,3 +56,38 @@
   color: #6b7785;
   margin-right: 8px;
 }
+
+/* 音频模式：视频区上方显示一条曲目信息 */
+.musicbar {
+  flex-direction: row;
+  align-items: center;
+  padding: 10px 14px 10px 14px;
+  border-radius: 14px;
+  background-color: #131a23;
+  margin-bottom: 8px;
+}
+
+.music-disc {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background-color: #24384a;
+  border: 3px solid #3ea0ff;
+}
+
+.music-info {
+  flex: 1;
+  flex-direction: column;
+  margin-left: 14px;
+}
+
+.music-title {
+  font-size: 22px;
+  color: #e8eff7;
+}
+
+.music-sub {
+  font-size: 17px;
+  color: #74808e;
+  margin-top: 2px;
+}

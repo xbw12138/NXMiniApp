@@ -362,6 +362,127 @@ App({
     this.write('ac.favorites', []);
   },
 
+  // ==================== 阅读进度 ====================
+  //
+  // 图片 / 文本 / PDF 都记一个「看到第几页」，下次打开直接接上。
+  // 与最近播放分开存：看漫画和看视频是两套记录互不干扰。
+
+  readingMap() {
+    var m = this.read('ac.reading', {});
+    if (!m || typeof m !== 'object' || this.isArray(m)) return {};
+    return m;
+  },
+
+  readingOf(sourceId, path) {
+    var map = this.readingMap();
+    return map[this.recKey(sourceId, path)] || null;
+  },
+
+  saveReading(sourceId, path, info) {
+    if (!sourceId || !path) return;
+    var map = this.readingMap();
+    var key = this.recKey(sourceId, path);
+    var prev = map[key] || {};
+    var next = {
+      kind: info.kind || prev.kind || '',
+      index: info.index === undefined ? (prev.index || 0) : info.index,
+      page: info.page === undefined ? (prev.page || 0) : info.page,
+      count: info.count === undefined ? (prev.count || 0) : info.count,
+      at: Date.now()
+    };
+    map[key] = next;
+    this.write('ac.reading', map);
+  },
+
+  clearReading() {
+    this.write('ac.reading', {});
+  },
+
+  // ==================== 配置备份 ====================
+
+  backupData() {
+    return {
+      app: 'anycloud',
+      version: this.globalData.version,
+      at: Date.now(),
+      sources: this.sources(),
+      settings: this.settings(),
+      favorites: this.favorites()
+    };
+  },
+
+  utf8Buffer(text) {
+    var bytes = this.utf8Bytes(text);
+    var buffer = new ArrayBuffer(bytes.length);
+    var view = new Uint8Array(buffer);
+    for (var i = 0; i < bytes.length; i++) view[i] = bytes[i];
+    return buffer;
+  },
+
+  backupDir() {
+    return this.settings().downloadDir || this.globalData.defaultDownloadDir;
+  },
+
+  // 导出到下载目录，文件名带时间戳
+  exportBackup() {
+    var dir = this.backupDir();
+    try { wx.nx.storage.mkdir(dir, true); } catch (e) {}
+    var d = new Date();
+    function p(x) { return x < 10 ? '0' + x : '' + x; }
+    var name = 'anycloud-backup-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) +
+      '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+    var dest = this.normPath(dir + '/' + name);
+    try {
+      wx.nx.storage.writeFile(dest, this.utf8Buffer(JSON.stringify(this.backupData())), 0, false);
+    } catch (e) {
+      throw new Error('写入备份文件失败');
+    }
+    return dest;
+  },
+
+  listBackups() {
+    var dir = this.backupDir();
+    var out = [];
+    try {
+      var list = wx.nx.storage.list(dir) || [];
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        if (!f || f.isDir || !/^anycloud-backup-.*\.json$/i.test(f.name || '')) continue;
+        out.push({
+          name: f.name,
+          path: this.normPath(f.path || this.joinPath(dir, f.name)),
+          size: Number(f.size) || 0,
+          mtime: Number(f.mtime) || 0
+        });
+      }
+    } catch (e) {}
+    out.sort(function (a, b) { return a.name < b.name ? 1 : -1; });
+    return out;
+  },
+
+  importBackup(path) {
+    var text = '';
+    try {
+      text = this.utf8Decode(wx.nx.storage.readFile(path, 0, 4 * 1024 * 1024));
+    } catch (e) {
+      throw new Error('读取备份文件失败');
+    }
+    var data = null;
+    try { data = JSON.parse(text); } catch (e) { data = null; }
+    if (!data || data.app !== 'anycloud' || !this.isArray(data.sources)) {
+      throw new Error('这不是 AnyCloud 的备份文件');
+    }
+    this.saveSources(data.sources);
+    if (data.settings && typeof data.settings === 'object' && !this.isArray(data.settings)) {
+      this.write('ac.settings', data.settings);
+    }
+    if (this.isArray(data.favorites)) this.write('ac.favorites', data.favorites);
+    if (!this.sourceById(this.defaultSourceId()) && data.sources.length) {
+      this.setDefaultSource(data.sources[0].id);
+    }
+    return data.sources.length;
+  },
+
   // ==================== HTTP ====================
 
   httpLog() {
@@ -1337,6 +1458,252 @@ App({
       }
       return '';
     }).catch(function () { return ''; });
+  },
+
+  // ==================== 搜索 ====================
+  //
+  // 各网盘的搜索结果都带不回真实目录路径，这里统一挂到一个虚拟目录
+  // 「/搜索结果」下，同时把 id 写进映射表，后续播放 / 预览按 id 直取即可。
+
+  searchSource(source, keyword) {
+    var self = this;
+    var kw = String(keyword || '').replace(/^\s+|\s+$/g, '');
+    if (!kw) return Promise.reject(new Error('请输入搜索关键词'));
+    if (!source) return Promise.reject(new Error('还没有数据源'));
+    if (source.type === 'local') return this.searchLocal(source, kw);
+    if (source.type === 'smb') return Promise.reject(new Error('SMB 共享暂不支持搜索'));
+    if (source.type === 'webdav') return Promise.reject(new Error('WebDAV 暂不支持搜索'));
+    if (source.type === 'quark') {
+      return this.quarkApi(source, '/1/clouddrive/file/search?' + this.queryString({
+        q: kw, _page: 1, _size: 100, _fetch_total: 1,
+        _sort: 'file_type:asc,updated_at:desc'
+      })).then(function (body) {
+        var list = (body.data && body.data.list) || [];
+        return self.normalizeSearch(source, list, function (f) {
+          return {
+            id: f.fid, name: f.file_name, isDir: !!f.dir,
+            size: Number(f.size) || 0, mtime: Number(f.updated_at) || 0
+          };
+        });
+      });
+    }
+    if (source.type === 'aliyun') {
+      if (!source.driveId) return Promise.reject(new Error('缺少网盘 ID，请重新登录阿里云盘'));
+      return this.aliyunApi(source, '/adrive/v3/file/search', {
+        drive_id: source.driveId,
+        query: 'name match "' + String(kw).replace(/"/g, '') + '"',
+        limit: 100,
+        order_by: 'name'
+      }).then(function (body) {
+        return self.normalizeSearch(source, body.items || [], function (f) {
+          return {
+            id: f.file_id, name: f.name, isDir: f.type === 'folder',
+            size: Number(f.size) || 0, mtime: self.parseIso(f.updated_at)
+          };
+        });
+      });
+    }
+    if (source.type === '115') {
+      return this.d115Get(source, '/files/search', {
+        cid: 0, search_value: kw, limit: 100, offset: 0,
+        source: 'button', format: 'json'
+      }).then(function (body) {
+        return self.normalizeSearch(source, body.data || [], function (f) {
+          var fid = f.fid ? String(f.fid) : '';
+          return {
+            id: fid || String(f.cid || ''),
+            name: f.n,
+            isDir: !fid,
+            pick: fid ? String(f.pc || '') : '',
+            size: Number(f.s) || 0, mtime: Number(f.t || 0) * 1000
+          };
+        });
+      });
+    }
+    if (source.type === 'baidu') {
+      return this.baiduToken(source).then(function (token) {
+        return self.baiduGet(source, '/api/search', {
+          clienttype: 0, app_id: 250528, web: 1, keyword: kw, dir: '/',
+          t: 0, rec: 1, page: 1, num: 100, channel: 'chunlei', bdstoken: token
+        });
+      }).then(function (body) {
+        return self.normalizeSearch(source, body.list || [], function (f) {
+          return {
+            id: String(f.fs_id || ''), name: f.server_filename,
+            isDir: Number(f.isdir) === 1,
+            size: Number(f.size) || 0, mtime: (Number(f.server_mtime) || 0) * 1000
+          };
+        }, true);
+      });
+    }
+    // Jellyfin
+    if (!source.token || !source.userId) return Promise.reject(new Error('Jellyfin 未登录'));
+    return this.jellyfinGet(source, '/Users/' + source.userId + '/Items', {
+      searchTerm: kw, Recursive: 'true', Limit: 100,
+      IncludeItemTypes: 'Movie,Episode,Video,Series,Season',
+      Fields: 'ProductionYear,IndexNumber,ParentIndexNumber',
+      api_key: source.token
+    }).then(function (body) {
+      return self.normalizeSearch(source, body.Items || [], function (it) {
+        var name = it.Name || '未命名';
+        if (it.Type === 'Movie' && Number(it.ProductionYear) > 0) {
+          name += ' (' + it.ProductionYear + ')';
+        }
+        return {
+          id: it.Id, name: name,
+          isDir: it.Type === 'Series' || it.Type === 'Season' || it.IsFolder === true,
+          size: 0, mtime: 0
+        };
+      });
+    });
+  },
+
+  normalizeSearch(source, list, mapper, keepPath) {
+    var out = [];
+    var used = {};
+    var dir = '/搜索结果';
+    for (var i = 0; i < list.length; i++) {
+      var mapped = mapper(list[i]);
+      if (!mapped || !mapped.name || !mapped.id) continue;
+      var path;
+      if (keepPath && list[i].path) {
+        path = this.normPath(list[i].path);
+      } else {
+        path = this.joinPath(dir, mapped.name);
+        if (used[path]) {
+          var n = 2;
+          while (used[path + ' (' + n + ')']) n++;
+          path = path + ' (' + n + ')';
+        }
+        used[path] = true;
+      }
+      out.push({
+        id: mapped.id,
+        name: mapped.name,
+        path: path,
+        isDir: mapped.isDir,
+        pick: mapped.pick || '',
+        size: mapped.size,
+        mtime: mapped.mtime
+      });
+    }
+    this.cacheIds(source.id, out);
+    return out;
+  },
+
+  searchLocal(source, keyword) {
+    var self = this;
+    var kw = keyword.toLowerCase();
+    var root = this.normPath((source && source.root) || '/');
+    var out = [];
+    var walk = function (dir, depth) {
+      if (depth > 4 || out.length >= 200) return;
+      var list;
+      try { list = wx.nx.storage.list(dir) || []; } catch (e) { return; }
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        if (!f || !f.name) continue;
+        var full = self.normPath(f.path || self.joinPath(dir, f.name));
+        if (String(f.name).toLowerCase().indexOf(kw) >= 0) {
+          out.push({
+            id: '',
+            name: f.name,
+            path: full,
+            isDir: !!f.isDir,
+            size: Number(f.size) || 0,
+            mtime: Number(f.mtime) || 0
+          });
+        }
+        if (f.isDir) walk(full, depth + 1);
+      }
+    };
+    walk(root, 1);
+    return Promise.resolve(out);
+  },
+
+  // ==================== 直播（IPTV） ====================
+
+  liveSources() {
+    var list = this.read('ac.live', []);
+    return this.isArray(list) ? list : [];
+  },
+
+  addLiveSource(url) {
+    var value = String(url || '').replace(/^\s+|\s+$/g, '');
+    if (!value) return false;
+    var list = this.liveSources();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] === value) return false;
+    }
+    list.push(value);
+    this.write('ac.live', list);
+    return true;
+  },
+
+  removeLiveSource(url) {
+    var list = this.liveSources();
+    var next = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] !== url) next.push(list[i]);
+    }
+    this.write('ac.live', next);
+  },
+
+  // 解析 m3u / m3u8 播放列表：EXTINF 里的 group-title 与台名，下一行是地址
+  parseM3u(text) {
+    var lines = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    var out = [];
+    var pending = null;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].replace(/^\s+|\s+$/g, '');
+      if (!line) continue;
+      if (line.indexOf('#EXTINF') === 0) {
+        var name = '';
+        var comma = line.lastIndexOf(',');
+        if (comma >= 0) name = line.slice(comma + 1).replace(/^\s+|\s+$/g, '');
+        var group = '';
+        var g = line.match(/group-title="([^"]*)"/);
+        if (g) group = g[1];
+        pending = { name: name || '未命名频道', group: group, url: '' };
+        continue;
+      }
+      if (line.charAt(0) === '#') continue;
+      if (pending) {
+        pending.url = line;
+        out.push(pending);
+        pending = null;
+      }
+    }
+    if (!out.length) {
+      // 兼容纯地址列表：一行一个地址
+      for (var j = 0; j < lines.length; j++) {
+        var raw = lines[j].replace(/^\s+|\s+$/g, '');
+        if (!raw || raw.charAt(0) === '#') continue;
+        out.push({ name: '频道 ' + (out.length + 1), group: '', url: raw });
+      }
+    }
+    return out;
+  },
+
+  // 拉取并解析播放列表
+  loadLivePlaylist(url) {
+    var self = this;
+    var target = String(url || '');
+    if (target.indexOf('http://') !== 0 && target.indexOf('https://') !== 0) {
+      // SD 卡上的本地 m3u
+      try {
+        return Promise.resolve(this.parseM3u(this.utf8Decode(wx.nx.storage.readFile(target, 0, 2 * 1024 * 1024))));
+      } catch (e) {
+        return Promise.reject(new Error('读取播放列表失败'));
+      }
+    }
+    return this.http({ url: target, method: 'GET', timeout: 20000 }).then(function (res) {
+      if (res.statusCode >= 400) throw new Error('播放列表读取失败：HTTP ' + res.statusCode);
+      var text = typeof res.data === 'string' ? res.data : self.utf8Decode(res.data);
+      var channels = self.parseM3u(text);
+      if (!channels.length) throw new Error('这个播放列表里没有频道');
+      return channels;
+    });
   },
 
   // ==================== 二维码编码 ====================

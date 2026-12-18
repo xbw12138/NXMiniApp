@@ -337,6 +337,11 @@ Page({
   goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },
   goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); },
   goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); },
+  goSearch() {
+    wx.navigateTo({
+      url: '/pages/search/search?sourceId=' + encodeURIComponent(this.data.sourceId)
+    });
+  },
 
   retry() {
     this.load(this.data.path);

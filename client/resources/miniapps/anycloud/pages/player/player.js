@@ -26,7 +26,8 @@ Page({
     volume: 100,
     volumeText: '音量 100',
     audioOpen: false,
-    audioTracks: []
+    audioTracks: [],
+    isAudio: false
   },
 
   onLoad(query) {
@@ -48,13 +49,15 @@ Page({
     this._pos = start;
     this._dur = 0;
     this._lastSave = 0;
+    var kind = query.kind ? decodeURIComponent(query.kind) : app.kindOf(name);
     this.setData({
       sourceId: source.id,
       sourceName: source.name || source.type,
       path: path,
       name: name,
       displayName: name.length > 42 ? name.slice(0, 42) + '…' : name,
-      kind: query.kind ? decodeURIComponent(query.kind) : app.kindOf(name),
+      kind: kind,
+      isAudio: kind === 'audio',
       initialTime: start,
       statusText: start > 0 ? '从 ' + app.fmtClock(start) + ' 继续播放' : '正在准备播放…'
     });

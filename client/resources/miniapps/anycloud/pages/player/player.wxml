@@ -22,6 +22,14 @@
       </view>
     </view>
 
+    <view wx:if="{{isAudio}}" class="musicbar">
+      <view class="music-disc"></view>
+      <view class="music-info">
+        <text class="music-title">{{displayName}}</text>
+        <text class="music-sub">{{sourceName}} · 音频 · {{timeText}}</text>
+      </view>
+    </view>
+
     <view class="stage">
       <video wx:if="{{videoSrc}}"
              id="player"

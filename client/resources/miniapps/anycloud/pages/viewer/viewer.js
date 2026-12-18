@@ -74,6 +74,13 @@ Page({
       }
       if (!list.length) list = [{ name: self.name, path: path }];
       self.images = list;
+      // 上次看到第几张就接上（同目录图片数变化时按位置夹紧）
+      var saved = app.readingOf(source.id, path);
+      if (saved && saved.kind === 'image' && saved.index > 0 && saved.index < list.length &&
+          saved.index !== index) {
+        index = saved.index;
+      }
+      app.saveReading(source.id, path, { kind: 'image', index: index, count: list.length });
       self.setData({ imgCount: list.length, statusText: '' });
       self.showImage(source, index);
     }).catch(function (err) {
@@ -90,12 +97,13 @@ Page({
     var self = this;
     var item = this.images[index];
     if (!item) return;
+    app.saveReading(source.id, item.path, { kind: 'image', index: index, count: this.images.length });
     app.imageSource(source, item.path).then(function (info) {
       self.setData({
         imgUrl: info.url,
         imgHeaders: info.headers,
         imgIndex: index,
-        statusText: item.name,
+        statusText: item.name + '  ·  ' + (index + 1) + ' / ' + self.images.length,
         errMsg: ''
       });
     }).catch(function (err) {
@@ -128,11 +136,15 @@ Page({
       var lines = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
       self._lines = lines;
       var pages = Math.max(1, Math.ceil(lines.length / 22));
+      var saved = app.readingOf(source.id, path);
+      var page = (saved && saved.kind === 'text' && saved.page > 0 && saved.page < pages)
+        ? saved.page : 0;
+      app.saveReading(source.id, path, { kind: 'text', page: page, count: pages });
       self.setData({
         textPages: pages,
-        textPage: 0,
-        textLines: lines.slice(0, 22),
-        statusText: lines.length + ' 行' + (lines.length > 22 ? ' · 分页显示' : '')
+        textPage: page,
+        textLines: lines.slice(page * 22, page * 22 + 22),
+        statusText: lines.length + ' 行' + (pages > 1 ? ' · 第 ' + (page + 1) + ' / ' + pages + ' 页' : '')
       });
     }).catch(function (err) {
       self.setData({ statusText: '', errMsg: (err && err.message) || '读取文本失败' });
@@ -148,6 +160,8 @@ Page({
       getApp().toast(delta < 0 ? '已经是第一页' : '已经是最后一页');
       return;
     }
+    var source = getApp().sourceById(this.sourceId);
+    if (source) getApp().saveReading(source.id, this.path, { kind: 'text', page: next, count: pages });
     this.setData({
       textPage: next,
       textLines: lines.slice(next * 22, next * 22 + 22),
@@ -196,7 +210,10 @@ Page({
         return;
       }
       self.setData({ pdfTotal: total, statusText: total + ' 页' });
-      self.renderPdf(0);
+      var saved = app.readingOf(source.id, path);
+      var page = (saved && saved.kind === 'pdf' && saved.page > 0 && saved.page < total)
+        ? saved.page : 0;
+      self.renderPdf(page);
     }).catch(function (err) {
       self.setData({ statusText: '', errMsg: (err && err.message) || '打开 PDF 失败' });
     });
@@ -212,6 +229,12 @@ Page({
       if (!output) {
         self.setData({ statusText: '', errMsg: '这一页渲染失败' });
         return;
+      }
+      var source = getApp().sourceById(self.sourceId);
+      if (source) {
+        getApp().saveReading(source.id, self.path, {
+          kind: 'pdf', page: page, count: self.data.pdfTotal
+        });
       }
       self.setData({
         pdfPage: page,

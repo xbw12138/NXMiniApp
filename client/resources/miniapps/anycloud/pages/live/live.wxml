@@ -1,0 +1,83 @@
+<view class="page">
+  <view class="sidebar">
+    <text class="brand">AnyCloud</text>
+    <text class="brand-sub">直播 · IPTV</text>
+    <view class="nav-item nav-on"><text class="nav-text nav-on-text">直播电视</text></view>
+    <view class="nav-item" bindtap="onBack"><text class="nav-text">返回</text></view>
+    <view class="side-foot">
+      <text class="side-hint">共 {{channels.length}} 个频道</text>
+      <text class="side-hint">{{group}}</text>
+    </view>
+  </view>
+
+  <view class="main">
+    <view class="topbar">
+      <view class="top-left">
+        <text class="title">{{playing ? currentName : '直播电视'}}</text>
+        <text class="subtitle">{{errMsg ? errMsg : (playing ? currentUrl : '选择频道后按 A 播放')}}</text>
+      </view>
+      <view class="actions">
+        <view wx:if="{{playing}}" class="chip chip-warn" bindtap="stopPlay">
+          <text class="chip-text">停止</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="panel">
+      <view class="form-row">
+        <text class="form-label">播放列表</text>
+        <input class="input" value="{{urlInput}}" placeholder="http://…/live.m3u 或 /switch/iptv.m3u"
+               bindinput="onInput" bindconfirm="addSource"/>
+        <view class="chip chip-on chip-tail" bindtap="addSource"><text class="chip-on-text">添加</text></view>
+      </view>
+      <view class="actions">
+        <view wx:for="{{list}}" wx:key="index"
+              class="chip {{item === activeUrl ? 'chip-on' : ''}}"
+              data-url="{{item}}" bindtap="pickSource">
+          <text class="chip-on-text">{{item === activeUrl ? '● ' : ''}}{{item}}</text>
+        </view>
+      </view>
+      <view class="actions">
+        <view wx:for="{{groups}}" wx:key="index"
+              class="chip {{item === group ? 'chip-on' : ''}}"
+              data-group="{{item}}" bindtap="pickGroup">
+          <text class="chip-text {{item === group ? 'chip-on-text' : ''}}">{{item}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{playing}}" class="stage">
+      <video wx:if="{{currentUrl}}"
+             id="live"
+             class="player"
+             src="{{currentUrl}}"
+             controls="{{true}}"
+             autoplay="{{true}}"
+             object-fit="contain"
+             binderror="onVideoError"/>
+    </view>
+
+    <scroll-view class="scroll" scroll-y="{{true}}" wx:if="{{!playing}}">
+      <view wx:for="{{channels}}" wx:key="url" class="row" autofocus="{{index === 0}}"
+            data-index="{{index}}" bindtap="playChannel">
+        <view class="badge badge-video"><text class="badge-text-label">直播</text></view>
+        <view class="row-main">
+          <text class="row-name">{{item.name}}</text>
+          <text class="row-meta">{{item.meta}}</text>
+        </view>
+        <view class="row-action"><text class="row-action-text">播放</text></view>
+      </view>
+
+      <view class="empty" wx:if="{{channels.length === 0 && !loading}}">
+        <text class="empty-title">{{errMsg ? '加载失败' : '还没有频道'}}</text>
+        <text class="empty-text">{{errMsg || '在下方添加 m3u 播放列表地址，或把 .m3u 放到 SD 卡后填路径'}}</text>
+      </view>
+    </scroll-view>
+
+    <view class="hintbar">
+      <text class="hint">A 播放频道</text>
+      <text class="hint">B 返回</text>
+      <text class="hint">分组标签可筛选频道</text>
+    </view>
+  </view>
+</view>

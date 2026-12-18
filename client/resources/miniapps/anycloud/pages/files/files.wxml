@@ -22,6 +22,7 @@
       <view class="actions">
         <view class="chip" bindtap="goUp"><text class="chip-text">上一级</text></view>
         <view class="chip" bindtap="onRefresh"><text class="chip-text">刷新</text></view>
+        <view class="chip" bindtap="goSearch"><text class="chip-text">搜索</text></view>
         <view class="chip" bindtap="toggleCreate"><text class="chip-text">{{panel ? '收起' : '新建文件夹'}}</text></view>
       </view>
     </view>

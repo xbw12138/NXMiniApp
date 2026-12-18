@@ -2,12 +2,14 @@
   "pages": [
     "pages/recent/recent",
     "pages/files/files",
+    "pages/search/search",
     "pages/transfers/transfers",
     "pages/settings/settings",
     "pages/player/player",
     "pages/viewer/viewer",
     "pages/source/source",
     "pages/login/login",
+    "pages/live/live",
     "pages/logs/logs"
   ],
   "window": {
