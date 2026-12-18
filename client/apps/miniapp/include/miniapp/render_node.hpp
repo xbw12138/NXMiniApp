@@ -24,6 +24,9 @@ struct RenderNode {
     std::string id;
     std::string path;  // 稳定路径，用于焦点/滚动/开关状态
     std::string bindTap;
+    // 焦点进出：标签栏、分栏这类「焦点即切换」的交互需要感知焦点移动。
+    std::string bindFocus;
+    std::string bindBlur;
     // 触摸 / 长按：canvas、拖拽类交互使用。
     std::string bindTouchStart;
     std::string bindTouchMove;

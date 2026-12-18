@@ -49,6 +49,7 @@ Page({
 
   onShow() {
     // 从设置页改完数据源（或刚扫码登录）回来时，源可能已经变了
+    this._switching = false;
     this.renderSources();
     var app = getApp();
     var defId = app.defaultSourceId();
@@ -384,6 +385,21 @@ Page({
     // 收藏是「最近」页的一个视图，用一次性标记把模式带过去
     getApp().write('ac.pendingMode', 'fav');
     wx.switchTab({ url: '/pages/recent/recent' });
+  },
+
+  // 焦点移到标签上就切页
+  onTabFocus(e) {
+    var ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    var tab = ds.tab || '';
+    if (!tab || this._switching || tab === 'files') return;
+    var url = tab === 'recent' ? '/pages/recent/recent'
+      : (tab === 'fav' ? '/pages/recent/recent'
+        : (tab === 'transfers' ? '/pages/transfers/transfers'
+          : (tab === 'settings' ? '/pages/settings/settings' : '')));
+    if (!url) return;
+    if (tab === 'fav') getApp().write('ac.pendingMode', 'fav');
+    this._switching = true;
+    wx.switchTab({ url: url });
   },
 
   retry() {

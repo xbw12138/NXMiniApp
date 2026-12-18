@@ -1299,6 +1299,8 @@ void applyRenderSnapshot(RenderNode& dst, const RenderNode& src) {
     dst.path = src.path;
 
     dst.bindTap = src.bindTap;
+    dst.bindFocus = src.bindFocus;
+    dst.bindBlur = src.bindBlur;
     dst.bindTouchStart = src.bindTouchStart;
     dst.bindTouchMove = src.bindTouchMove;
     dst.bindTouchEnd = src.bindTouchEnd;
@@ -2089,10 +2091,25 @@ void MiniappView::buildElement(const WxmlNode& node, const Style& parentStyle,
         render->bindLongPress = trim(*handler);
     } else if (const std::string* handler = node.attr("bind:longpress")) {
         render->bindLongPress = trim(*handler);
-    }
-    if (const std::string* handler = node.attr("catchlongpress")) {
+    }    if (const std::string* handler = node.attr("catchlongpress")) {
         render->bindLongPress = trim(*handler);
         render->catchTouch = true;
+    }
+    // 焦点进出：bindfocus / bindblur（也接受 bind:focus 写法）。
+    // 用于标签栏这类「焦点移过去就切换」的交互。
+    const char* focusNames[] = {"bindfocus", "bind:focus", "catchfocus", "catch:focus"};
+    for (const char* name : focusNames) {
+        if (const std::string* handler = node.attr(name)) {
+            render->bindFocus = trim(*handler);
+            break;
+        }
+    }
+    const char* blurNames[] = {"bindblur", "bind:blur", "catchblur", "catch:blur"};
+    for (const char* name : blurNames) {
+        if (const std::string* handler = node.attr(name)) {
+            render->bindBlur = trim(*handler);
+            break;
+        }
     }
     {
         struct TouchBinding {
@@ -5808,6 +5825,7 @@ bool MiniappView::handleDirection(brls::FocusDirection direction) {
         return true;
     }
     RenderNode* node = findFocusByPath(focusPath);
+    const std::string before = focusPath;
     if (node && node->tag == "slider" &&
         (direction == brls::FocusDirection::LEFT ||
          direction == brls::FocusDirection::RIGHT)) {
@@ -5824,7 +5842,33 @@ bool MiniappView::handleDirection(brls::FocusDirection direction) {
         }
         return true;
     }
-    return moveFocus(node, direction);
+    bool moved = moveFocus(node, direction);
+    if (moved && before != focusPath) notifyFocusChange(before);
+    return moved;
+}
+
+void MiniappView::notifyFocusChange(const std::string& previousPath) {
+    if (previousPath == focusPath) return;
+    if (!current || !current->runtime) return;
+    // 先把两个节点需要的信息取出来：派发事件后页面可能重建，指针会失效。
+    std::string blurHandler;
+    std::string focusHandler;
+    std::map<std::string, std::string> blurDataset;
+    std::map<std::string, std::string> focusDataset;
+    if (RenderNode* old = findFocusByPath(previousPath)) {
+        blurHandler = old->bindBlur;
+        blurDataset = old->dataset;
+    }
+    if (RenderNode* now = findFocusByPath(focusPath)) {
+        focusHandler = now->bindFocus;
+        focusDataset = now->dataset;
+    }
+    if (!blurHandler.empty()) {
+        current->runtime->dispatchEvent(blurHandler, "blur", blurDataset, JsonValue::object());
+    }
+    if (!focusHandler.empty()) {
+        current->runtime->dispatchEvent(focusHandler, "focus", focusDataset, JsonValue::object());
+    }
 }
 
 bool MiniappView::moveFocus(RenderNode* from, brls::FocusDirection direction) {

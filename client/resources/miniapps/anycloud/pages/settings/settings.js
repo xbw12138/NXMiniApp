@@ -16,6 +16,7 @@ Page({
   },
 
   onShow() {
+    this._switching = false;
     this.reload();
   },
 
@@ -215,5 +216,20 @@ Page({
   goFavorites() {
     getApp().write('ac.pendingMode', 'fav');
     wx.switchTab({ url: '/pages/recent/recent' });
+  },
+
+  // 焦点移到标签上就切页
+  onTabFocus(e) {
+    var ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    var tab = ds.tab || '';
+    if (!tab || this._switching || tab === 'settings') return;
+    var url = tab === 'recent' ? '/pages/recent/recent'
+      : (tab === 'fav' ? '/pages/recent/recent'
+        : (tab === 'files' ? '/pages/files/files'
+          : (tab === 'transfers' ? '/pages/transfers/transfers' : '')));
+    if (!url) return;
+    if (tab === 'fav') getApp().write('ac.pendingMode', 'fav');
+    this._switching = true;
+    wx.switchTab({ url: url });
   }
 });

@@ -329,6 +329,8 @@ private:
     // 返回 true 表示事件被小程序内部消费；false 表示已到边界，交给 borealis 焦点导航（可逃逸到外层 UI）
     bool handleDirection(brls::FocusDirection direction);
     bool moveFocus(RenderNode* from, brls::FocusDirection direction);
+    // 焦点从一个节点跳到另一个节点时派发 blur / focus 事件（bindfocus / bindblur）
+    void notifyFocusChange(const std::string& previousPath);
     RenderNode* findFocusByPath(const std::string& path) const;
     RenderNode* firstFocusable() const;
     void ensureVisible(RenderNode* node);
