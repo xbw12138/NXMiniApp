@@ -289,8 +289,10 @@ ctx.draw();</code></pre>
         <tr><td><code>wx.previewImage</code></td><td><code>urls</code>、<code>current</code></td><td>全屏图片查看器，左右/触屏切换、B 退出</td></tr>
         <tr><td><code>wx.getImageInfo</code></td><td><code>src</code></td><td>读取本地/包内图片尺寸与类型，<code>success({ width, height, path, type, orientation })</code></td></tr>
         <tr><td><code>wx.compressImage</code></td><td><code>src</code>、<code>quality</code></td><td>返回压缩后的临时文件路径（无 JPEG 编码器时按原图复制到缓存目录，保证临时路径可用）</td></tr>
-        <tr><td><code>wx.canvasToTempFilePath</code></td><td><code>canvasId</code> 或 <code>canvas</code>、<code>destWidth</code>、<code>destHeight</code></td><td>把画布当前内容导出为 PNG，<code>success({ tempFilePath })</code>。实现方式是在本帧绘制完成后从帧缓冲读回画布矩形，因此画布需要可见；<code>destWidth</code> / <code>destHeight</code> 非 0 时做最近邻缩放</td></tr>
-        <tr><td><code>wx.createOffscreenCanvas({ width, height })</code></td><td><code>width</code>、<code>height</code></td><td>返回离屏画布对象，<code>getContext('2d')</code> 与屏幕画布用法一致；绘制指令保存在内存中，导出暂只支持屏幕画布</td></tr>
+        <tr><td><code>wx.canvasToTempFilePath</code></td><td><code>canvasId</code> 或 <code>canvas</code>、<code>destWidth</code>、<code>destHeight</code></td><td>把画布内容导出为 PNG，<code>success({ tempFilePath })</code>。屏幕画布在本帧绘制完成后从帧缓冲读回矩形；离屏画布用同尺寸 FBO 重放指令后读回，因此不再要求画布可见</td></tr>
+        <tr><td><code>wx.createOffscreenCanvas({ width, height })</code></td><td><code>width</code>、<code>height</code></td><td>返回离屏画布对象，<code>getContext('2d')</code> 与屏幕画布用法一致；配合 <code>canvasToTempFilePath({ canvas })</code> 可导出为 PNG</td></tr>
+        <tr><td><code>wx.nx.pdf.pageCount(path)</code></td><td>PDF 路径（包内相对路径或绝对路径）</td><td>返回页数，无法打开时 <code>-1</code>。依赖 Switch 上的 MuPDF，桌面构建未启用时同样返回 <code>-1</code></td></tr>
+        <tr><td><code>wx.nx.pdf.renderPage(path, pageIndex, maxWidth)</code></td><td>页序号从 0 开始、渲染宽度</td><td>把指定页渲染成 PNG，返回临时文件路径（失败为空串）。每页单独渲染，适合翻页阅读</td></tr>
       </tbody>
     </table>
 <pre><code>const ctx = wx.createVideoContext('demoVideo');
@@ -435,6 +437,12 @@ console.log('剩余空间', sd.space(dir).free);</code></pre>
         <tr><td><code>wx.onError</code> / <code>wx.onUnhandledRejection</code></td><td>脚本异常与未处理 Promise 拒绝回调，同时写入宿主日志</td></tr>
         <tr><td><code>wx.onAppShow</code> / <code>wx.onAppHide</code></td><td>小程序前后台切换事件</td></tr>
         <tr><td><code>wx.onWindowResize</code> / <code>offWindowResize</code></td><td>窗口尺寸变化，回调收到 <code>{ size: { windowWidth, windowHeight } }</code></td></tr>
+        <tr><td><code>wx.vibrateLong</code></td><td>长震动（Switch 上复用 HD 震动短脉冲）</td></tr>
+        <tr><td><code>wx.onThemeChange</code> / <code>offThemeChange</code></td><td>主题变化；容器固定浅色，注册时立即回调 <code>{ theme: 'light' }</code></td></tr>
+        <tr><td><code>wx.getAccountInfoSync()</code></td><td>返回 <code>{ miniProgram: { appId, version, envVersion } }</code>，appId 由包路径派生</td></tr>
+        <tr><td><code>wx.clearAnimation</code></td><td><code>{ id }</code> 清掉节点动画；不传 id 清全部</td></tr>
+        <tr><td><code>wx.setBackgroundColor</code> / <code>setBackgroundTextStyle</code></td><td>设置页面背景色（下拉回弹区）</td></tr>
+        <tr><td><code>wx.createMediaQueryObserver()</code></td><td>媒体查询观察器：<code>observe(descriptor, cb)</code> / <code>disconnect()</code>，支持 <code>minWidth</code> / <code>maxWidth</code> / <code>minHeight</code> / <code>maxHeight</code> / <code>orientation</code></td></tr>
       </tbody>
     </table>
 
@@ -490,6 +498,12 @@ Page({
     <p>
       <code>showNavigationBarLoading</code>、<code>hideNavigationBarLoading</code>、
       <code>reportAnalytics</code>、<code>reportEvent</code>。
+    </p>
+    <p>
+      依赖微信账号体系或平台后端的接口（<code>login</code>、<code>checkSession</code>、
+      <code>getUserProfile</code>、<code>requestSubscribeMessage</code>、<code>requestPayment</code>、
+      <code>getSetting</code>、<code>openSetting</code>）保留失败回调，
+      <code>fail</code> 收到 <code>{ errMsg: "&lt;api&gt;:fail not supported" }</code>，不会抛异常。
     </p>
     <p>
       <code>Component(options)</code> 与 <code>usingComponents</code> 目前只保留接口，

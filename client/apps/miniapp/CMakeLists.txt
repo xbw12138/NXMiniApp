@@ -54,6 +54,31 @@ if(PLATFORM_SWITCH AND BUILTIN_NSP)
     add_dependencies(miniapp.nro nsp_forwarder.nsp)
 endif()
 
+# PDF 阅读：Switch 上装了 MuPDF（switch-mupdf）就链进来，打开 wx.nx.pdf；
+# 桌面版默认不带，接口会返回 -1 / 空串。
+if(PLATFORM_SWITCH)
+    find_library(MUPDF_LIB NAMES mupdf PATHS ${DEVKITPRO}/portlibs/switch/lib NO_DEFAULT_PATH)
+    find_library(MUPDF_THIRD_LIB NAMES mupdf-third PATHS ${DEVKITPRO}/portlibs/switch/lib NO_DEFAULT_PATH)
+    if(MUPDF_LIB AND MUPDF_THIRD_LIB)
+        target_compile_definitions(miniapp PRIVATE NXMINIAPP_WITH_MUPDF)
+        target_include_directories(miniapp PRIVATE ${DEVKITPRO}/portlibs/switch/include)
+        target_link_libraries(miniapp PRIVATE ${MUPDF_LIB} ${MUPDF_THIRD_LIB})
+        # MuPDF 的 third 包带了一份 mujs（PDF 内嵌脚本引擎），它的 js_malloc / js_free
+        # 与容器自带的 QuickJS 同名。我们不执行 PDF 内嵌脚本，允许重复定义即可。
+        target_link_libraries(miniapp PRIVATE -Wl,--allow-multiple-definition)
+        foreach(mupdf_dep freetype harfbuzz jpeg openjp2 jbig2dec gumbo)
+            find_library(MUPDF_DEP_${mupdf_dep} NAMES ${mupdf_dep}
+                    PATHS ${DEVKITPRO}/portlibs/switch/lib NO_DEFAULT_PATH)
+            if(MUPDF_DEP_${mupdf_dep})
+                target_link_libraries(miniapp PRIVATE ${MUPDF_DEP_${mupdf_dep}})
+            endif()
+        endforeach()
+        message(STATUS "miniapp: MuPDF 已启用（wx.nx.pdf）")
+    else()
+        message(STATUS "miniapp: 未找到 MuPDF，wx.nx.pdf 不可用")
+    endif()
+endif()
+
 # macOS：把可执行文件与资源打包成 .app，双击图标即可启动。
 # 布局沿用 borealis 的资源约定：工作目录 = Contents/MacOS，资源在其上一级的 resources/。
 if(PLATFORM_DESKTOP AND APPLE)

@@ -498,6 +498,46 @@ const char* kHelperScript = R"JS(
     g.__nx_bgm = bgm;
     return bgm;
   };
+  // wx.createMediaQueryObserver：按窗口尺寸轮询匹配媒体查询。
+  g.__nx_make_media_query = function () {
+    var targets = [];
+    var timer = null;
+    function check() {
+      var info = (typeof wx !== 'undefined' && wx.getWindowInfo) ? (wx.getWindowInfo() || {}) : {};
+      var w = info.windowWidth || 0;
+      var h = info.windowHeight || 0;
+      var key = w + 'x' + h;
+      for (var i = 0; i < targets.length; i++) {
+        var t = targets[i];
+        if (t.last === key) continue;
+        t.last = key;
+        var d = t.descriptor || {};
+        var matches = true;
+        if (d.minWidth != null && w < d.minWidth) matches = false;
+        if (d.maxWidth != null && w > d.maxWidth) matches = false;
+        if (d.minHeight != null && h < d.minHeight) matches = false;
+        if (d.maxHeight != null && h > d.maxHeight) matches = false;
+        if (d.orientation && w && h) {
+          var o = w >= h ? 'landscape' : 'portrait';
+          if (d.orientation !== o) matches = false;
+        }
+        if (typeof t.fn === 'function') t.fn({ matches: matches });
+      }
+    }
+    var observer = {
+      observe: function (descriptor, cb) {
+        targets.push({ descriptor: descriptor || {}, fn: cb, last: '' });
+        if (!timer) timer = setInterval(check, 200);
+        setTimeout(check, 0);
+        return observer;
+      },
+      disconnect: function () {
+        if (timer) { clearInterval(timer); timer = null; }
+        targets = [];
+      }
+    };
+    return observer;
+  };
 })(this);
 )JS";
 
@@ -1378,6 +1418,106 @@ struct RuntimeBridge {
     static JSValue wxVibrateShort(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         JsRuntime* runtime = self(ctx);
         if (runtime && runtime->host) runtime->host->vibrateShort();
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxVibrateLong(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime && runtime->host) runtime->host->vibrateShort();
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxClearAnimation(JSContext* ctx, JSValueConst, int argc,
+                                    JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        std::string id;
+        if (argc > 0) {
+            if (JS_IsString(argv[0])) {
+                id = toStd(ctx, argv[0]);
+            } else if (JS_IsObject(argv[0])) {
+                JSValue idValue = JS_GetPropertyStr(ctx, argv[0], "id");
+                id = stringArg(ctx, idValue);
+                JS_FreeValue(ctx, idValue);
+            }
+        }
+        runtime->host->clearAnimations(id);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxSetBackgroundColor(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host || argc <= 0 || !JS_IsObject(argv[0])) {
+            return JS_UNDEFINED;
+        }
+        JSValue colorValue = JS_GetPropertyStr(ctx, argv[0], "backgroundColor");
+        const std::string color = stringArg(ctx, colorValue);
+        JS_FreeValue(ctx, colorValue);
+        if (!color.empty()) runtime->host->setPageBackground(color);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxSetBackgroundTextStyle(JSContext* ctx, JSValueConst, int,
+                                            JSValueConst*) {
+        (void)ctx;
+        // 页面回弹区没有文字，保持接口可用即可。
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxCreateMediaQueryObserver(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        return callGlobalFactory(ctx, "__nx_make_media_query", 0, nullptr);
+    }
+
+    static JSValue wxOnThemeChange(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime) return JS_UNDEFINED;
+        addEventHandler(ctx, runtime->themeCallbacks, argc, argv);
+        // 容器固定浅色主题，注册时立即回调一次，方便脚本初始化。
+        if (argc > 0 && JS_IsFunction(ctx, argv[0])) {
+            JSValue event = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, event, "theme", JS_NewString(ctx, "light"));
+            invoke(runtime, argv[0], runtime->page, 1, &event);
+            JS_FreeValue(ctx, event);
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxOffThemeChange(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        JsRuntime* runtime = self(ctx);
+        if (runtime) removeEventHandler(ctx, runtime->themeCallbacks, argc, argv);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxGetAccountInfoSync(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        JsRuntime* runtime = self(ctx);
+        JsonValue info = runtime && runtime->host ? runtime->host->accountInfo()
+                                                  : JsonValue::object();
+        JSValue result = JS_NewObject(ctx);
+        JSValue miniProgram = runtime ? runtime->valueFromJson(info) : JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, result, "miniProgram", miniProgram);
+        JS_SetPropertyStr(ctx, result, "plugin", JS_NewObject(ctx));
+        return result;
+    }
+
+    /// 需要微信账号体系、硬件或后端支持的接口：保留失败回调，让老代码不崩。
+    static JSValue wxNotSupported(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                                  int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        const std::string name =
+            (data && JS_IsString(data[0])) ? toStd(ctx, data[0]) : std::string("api");
+        if (runtime && argc > 0 && JS_IsObject(argv[0])) {
+            JSValue fail = JS_GetPropertyStr(ctx, argv[0], "fail");
+            JSValue complete = JS_GetPropertyStr(ctx, argv[0], "complete");
+            JSValue payload = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, payload, "errMsg",
+                              JS_NewString(ctx, (name + ":fail not supported").c_str()));
+            invoke(runtime, fail, runtime->page, 1, &payload);
+            invoke(runtime, complete, runtime->page, 1, &payload);
+            JS_FreeValue(ctx, payload);
+            JS_FreeValue(ctx, fail);
+            JS_FreeValue(ctx, complete);
+        }
         return JS_UNDEFINED;
     }
 
@@ -2846,6 +2986,26 @@ struct RuntimeBridge {
             JS_SetPropertyStr(ctx, result, "free", JS_NewFloat64(ctx, freeBytes));
             JS_SetPropertyStr(ctx, result, "total", JS_NewFloat64(ctx, totalBytes));
             return result;
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxPdfCall(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                             int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        const std::string op = toStd(ctx, data[0]);
+        const std::string path = argc > 0 ? stringArg(ctx, argv[0]) : std::string();
+        const std::string baseDir = runtime->packageDir + "/" + dirNameOf(runtime->pagePath);
+        if (op == "pageCount") {
+            return JS_NewInt32(ctx, runtime->host->pdfPageCount(path));
+        }
+        if (op == "renderPage") {
+            const int pageIndex = argc > 1 ? static_cast<int>(numberArg(ctx, argv[1], 0.0)) : 0;
+            const int maxWidth = argc > 2 ? static_cast<int>(numberArg(ctx, argv[2], 0.0)) : 0;
+            const std::string output =
+                runtime->host->renderPdfPage(path, pageIndex, maxWidth, baseDir);
+            return JS_NewString(ctx, output.c_str());
         }
         return JS_UNDEFINED;
     }
@@ -4813,6 +4973,17 @@ struct RuntimeBridge {
         }
         const int destWidth = static_cast<int>(numberArg(ctx, destWidthValue, 0.0));
         const int destHeight = static_cast<int>(numberArg(ctx, destHeightValue, 0.0));
+        // 离屏画布的逻辑尺寸在 canvas 对象上，屏幕画布由宿主按节点尺寸处理。
+        int sourceWidth = 0;
+        int sourceHeight = 0;
+        if (JS_IsObject(canvasValue)) {
+            JSValue widthValue = JS_GetPropertyStr(ctx, canvasValue, "width");
+            JSValue heightValue = JS_GetPropertyStr(ctx, canvasValue, "height");
+            sourceWidth = static_cast<int>(numberArg(ctx, widthValue, 0.0));
+            sourceHeight = static_cast<int>(numberArg(ctx, heightValue, 0.0));
+            JS_FreeValue(ctx, widthValue);
+            JS_FreeValue(ctx, heightValue);
+        }
 
         JSValue successDup = JS_IsFunction(ctx, success) ? JS_DupValue(ctx, success)
                                                          : JS_UNDEFINED;
@@ -4822,7 +4993,7 @@ struct RuntimeBridge {
         std::weak_ptr<bool> weak = runtime->alive;
         std::weak_ptr<JsRuntime> rtWeak = runtime->weak_from_this();
         runtime->host->exportCanvas(
-            canvasId, destWidth, destHeight,
+            canvasId, sourceWidth, sourceHeight, destWidth, destHeight,
             [runtime, weak, rtWeak, successDup, failDup, completeDup](bool ok,
                                                                      const std::string& result) {
                 auto rt = rtWeak.lock();
@@ -5124,6 +5295,7 @@ JsRuntime::~JsRuntime() {
         freeList(appShowCallbacks);
         freeList(appHideCallbacks);
         freeList(windowResizeCallbacks);
+        freeList(themeCallbacks);
         JS_FreeValue(context, globalSocketHandlers.onOpen);
         JS_FreeValue(context, globalSocketHandlers.onMessage);
         JS_FreeValue(context, globalSocketHandlers.onError);
@@ -5707,6 +5879,27 @@ void JsRuntime::installWx() {
     set("onNetworkStatusChange", RuntimeBridge::wxOnNetworkStatusChange, 1);
     set("offNetworkStatusChange", RuntimeBridge::wxOffNetworkStatusChange, 1);
     set("vibrateShort", RuntimeBridge::wxVibrateShort, 1);
+    set("vibrateLong", RuntimeBridge::wxVibrateLong, 1);
+    set("clearAnimation", RuntimeBridge::wxClearAnimation, 1);
+    set("setBackgroundColor", RuntimeBridge::wxSetBackgroundColor, 1);
+    set("setBackgroundTextStyle", RuntimeBridge::wxSetBackgroundTextStyle, 1);
+    set("createMediaQueryObserver", RuntimeBridge::wxCreateMediaQueryObserver, 0);
+    set("onThemeChange", RuntimeBridge::wxOnThemeChange, 1);
+    set("offThemeChange", RuntimeBridge::wxOffThemeChange, 1);
+    set("getAccountInfoSync", RuntimeBridge::wxGetAccountInfoSync, 0);
+    {
+        // 依赖微信账号体系或平台后端的接口：保留失败回调，老代码不会直接崩。
+        static const char* kUnsupported[] = {"login", "checkSession", "getUserProfile",
+                                             "getUserInfo", "requestSubscribeMessage",
+                                             "requestPayment", "getSetting", "openSetting"};
+        for (const char* name : kUnsupported) {
+            JSValue entryData[1] = {JS_NewString(context, name)};
+            JS_SetPropertyStr(context, wx, name,
+                              JS_NewCFunctionData(context, RuntimeBridge::wxNotSupported, 1,
+                                                  0, 1, entryData));
+            JS_FreeValue(context, entryData[0]);
+        }
+    }
     set("canIUse", RuntimeBridge::wxCanIUse, 1);
     set("nextTick", RuntimeBridge::wxNextTick, 1);
 
@@ -5992,6 +6185,20 @@ void JsRuntime::installWx() {
         JS_FreeValue(context, entryData[0]);
     }
     JS_SetPropertyStr(context, nxNamespace, "storage", storageNamespace);
+
+    // wx.nx.pdf：PDF 页数查询与页面渲染（依赖 MuPDF，未编译进去时返回 -1 / 空串）。
+    JSValue pdfNamespace = JS_NewObject(context);
+    {
+        static const char* kPdfOps[] = {"pageCount", "renderPage"};
+        for (const char* op : kPdfOps) {
+            JSValue entryData[1] = {JS_NewString(context, op)};
+            JS_SetPropertyStr(
+                context, pdfNamespace, op,
+                JS_NewCFunctionData(context, RuntimeBridge::wxPdfCall, 3, 0, 1, entryData));
+            JS_FreeValue(context, entryData[0]);
+        }
+    }
+    JS_SetPropertyStr(context, nxNamespace, "pdf", pdfNamespace);
 
     JS_SetPropertyStr(context, wx, "nx", nxNamespace);
 

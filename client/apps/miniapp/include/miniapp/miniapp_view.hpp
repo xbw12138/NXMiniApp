@@ -113,8 +113,15 @@ public:
     JsonValue audioState(const std::string& id) override;
     std::string externalRoot() override;
     JsonValue videoTracks(const std::string& id) override;
-    void exportCanvas(const std::string& canvasId, int destWidth, int destHeight,
+    void exportCanvas(const std::string& canvasId, int sourceWidth, int sourceHeight,
+                      int destWidth, int destHeight,
                       std::function<void(bool, const std::string&)> done) override;
+    void clearAnimations(const std::string& id) override;
+    void setPageBackground(const std::string& color) override;
+    JsonValue accountInfo() override;
+    std::string renderPdfPage(const std::string& path, int pageIndex, int maxWidth,
+                              const std::string& baseDir) override;
+    int pdfPageCount(const std::string& path) override;
     JsonValue pageStack() override;
     std::string userDataDir() override;
     void showActionSheet(const std::string& title,
@@ -216,6 +223,8 @@ private:
     // canvasToTempFilePath：请求在本帧绘制完成后从帧缓冲读回画布像素。
     struct CanvasExportRequest {
         std::string canvasId;
+        int sourceWidth = 0;
+        int sourceHeight = 0;
         int destWidth = 0;
         int destHeight = 0;
         std::function<void(bool, const std::string&)> done;
@@ -446,7 +455,7 @@ private:
     double pageScrollStart = 0.0;
     int pageScrollDuration = 0;
     std::vector<CanvasExportRequest> canvasExports;
-    void flushCanvasExports(float width, float height);
+    void flushCanvasExports(NVGcontext* vg, float width, float height);
     // 上一次生效的 autofocus 节点路径，用于弹窗出现时只抢一次焦点。
     std::string lastAutoFocusPath;
     // 弹窗打开前的焦点路径，关闭弹窗后还原。

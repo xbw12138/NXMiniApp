@@ -162,13 +162,35 @@ public:
     /// 当前视频的音轨列表：[{ id, lang, title, selected }]。
     virtual JsonValue videoTracks(const std::string& /*id*/) { return JsonValue::array(); }
 
-    /// wx.canvasToTempFilePath：把屏幕上的 canvas 节点当前内容导出为 PNG。
+    /// wx.canvasToTempFilePath：把画布当前内容导出为 PNG。
+    /// canvasId 以 "__offscreen_" 开头时导出离屏画布，sourceWidth/Height 为其逻辑尺寸。
     /// done 的第二个参数成功时是临时文件路径，失败时是错误说明。
-    virtual void exportCanvas(const std::string& /*canvasId*/, int /*destWidth*/,
-                              int /*destHeight*/,
+    virtual void exportCanvas(const std::string& /*canvasId*/, int /*sourceWidth*/,
+                              int /*sourceHeight*/, int /*destWidth*/, int /*destHeight*/,
                               std::function<void(bool, const std::string&)> done) {
         if (done) done(false, "canvas export is not supported");
     }
+
+    /// wx.clearAnimation：清掉节点的 animation 属性（id 为空时清全部）。
+    virtual void clearAnimations(const std::string& /*id*/) {}
+    /// wx.setBackgroundColor：设置页面背景色（下拉回弹区颜色）。
+    virtual void setPageBackground(const std::string& /*color*/) {}
+    /// wx.getAccountInfoSync：小程序标识与版本。
+    virtual JsonValue accountInfo() {
+        JsonValue info = JsonValue::object();
+        info.setMember("appId", JsonValue::string(""));
+        info.setMember("envVersion", JsonValue::string("release"));
+        info.setMember("version", JsonValue::string(""));
+        return info;
+    }
+
+    /// wx.nx.pdf：把 PDF 页面渲染成 PNG，返回临时文件路径。空串表示失败。
+    virtual std::string renderPdfPage(const std::string& /*path*/, int /*pageIndex*/,
+                                      int /*maxWidth*/, const std::string& /*baseDir*/) {
+        return {};
+    }
+    /// PDF 页数；无法打开时返回 -1。
+    virtual int pdfPageCount(const std::string& /*path*/) { return -1; }
 
     /// 音频实例当前状态；宿主不支持时返回空对象。
     virtual JsonValue audioState(const std::string& id) { return JsonValue::object(); }
@@ -561,6 +583,7 @@ private:
     std::vector<JSValue> appShowCallbacks;
     std::vector<JSValue> appHideCallbacks;
     std::vector<JSValue> windowResizeCallbacks;
+    std::vector<JSValue> themeCallbacks;
     std::vector<JSValue> accelCallbacks;
     std::vector<JSValue> gyroCallbacks;
     std::vector<JSValue> captureCallbacks;

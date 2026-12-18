@@ -15,6 +15,12 @@
 // canvasToTempFilePath 需要把读回的帧缓冲写成 PNG。
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+
+#ifdef NXMINIAPP_WITH_MUPDF
+extern "C" {
+#include <mupdf/fitz.h>
+}
+#endif
 #include <nxkit/http_client.hpp>
 #include <nxkit/paths.hpp>
 #include <nxkit/media/audio_player.hpp>
@@ -2424,7 +2430,7 @@ void MiniappView::draw(NVGcontext* vg, float x, float y, float width, float heig
         if (focused->isInteractive()) drawFocusRing(vg, *focused);
     }
     drawOverlays(vg, width, height);
-    flushCanvasExports(width, height);
+    flushCanvasExports(vg, width, height);
     const float brightness = static_cast<float>(screenBrightness());
     if (brightness < 0.999f) {
         nvgBeginPath(vg);
@@ -4794,15 +4800,19 @@ JsonValue MiniappView::videoTracks(const std::string& id) {
     return JsonValue::array(std::move(items));
 }
 
-void MiniappView::exportCanvas(const std::string& canvasId, int destWidth, int destHeight,
+void MiniappView::exportCanvas(const std::string& canvasId, int sourceWidth, int sourceHeight,
+                               int destWidth, int destHeight,
                                std::function<void(bool, const std::string&)> done) {
-    postUi([this, canvasId, destWidth, destHeight, done = std::move(done)]() {
+    postUi([this, canvasId, sourceWidth, sourceHeight, destWidth, destHeight,
+            done = std::move(done)]() {
         if (canvasExports.size() >= 4) {
             if (done) done(false, "too many pending exports");
             return;
         }
         CanvasExportRequest request;
         request.canvasId = canvasId;
+        request.sourceWidth = sourceWidth;
+        request.sourceHeight = sourceHeight;
         request.destWidth = destWidth;
         request.destHeight = destHeight;
         request.done = std::move(done);
@@ -4811,10 +4821,108 @@ void MiniappView::exportCanvas(const std::string& canvasId, int destWidth, int d
     });
 }
 
-void MiniappView::flushCanvasExports(float width, float height) {
+void MiniappView::flushCanvasExports(NVGcontext* vg, float width, float height) {
     if (canvasExports.empty() || !current || !current->root) return;
     CanvasExportRequest request = std::move(canvasExports.front());
     canvasExports.erase(canvasExports.begin());
+
+    // 离屏画布没有屏幕节点：用与屏幕同尺寸的 FBO 重放指令再读回，
+    // 这样 nanoVG 的 viewSize 与屏幕一致，绘制坐标不会偏移。
+    if (request.canvasId.rfind("__offscreen_", 0) == 0) {
+        if (!current->runtime) {
+            if (request.done) request.done(false, "canvas not found");
+            return;
+        }
+        JsRuntime::CanvasState canvas;
+        if (!current->runtime->canvasSnapshot(request.canvasId, canvas) ||
+            canvas.frame.empty()) {
+            if (request.done) request.done(false, "canvas is empty");
+            return;
+        }
+        const float canvasWidth =
+            request.sourceWidth > 0 ? static_cast<float>(request.sourceWidth) : 300.0f;
+        const float canvasHeight =
+            request.sourceHeight > 0 ? static_cast<float>(request.sourceHeight) : 150.0f;
+        GLint previousFramebuffer = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+        GLint previousViewport[4] = {0, 0, 0, 0};
+        glGetIntegerv(GL_VIEWPORT, previousViewport);
+        GLuint texture = 0;
+        GLuint framebuffer = 0;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(width),
+                     static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+        glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        RenderNode temp;
+        temp.tag = "canvas";
+        temp.id = request.canvasId;
+        temp.absLeft = 0.0f;
+        temp.absTop = 0.0f;
+        temp.absWidth = canvasWidth;
+        temp.absHeight = canvasHeight;
+        temp.canvasWidth = canvasWidth;
+        temp.canvasHeight = canvasHeight;
+        drawCanvas(vg, temp, 1.0f);
+
+        const int readWidth = std::max(1, static_cast<int>(canvasWidth));
+        const int readHeight = std::max(1, static_cast<int>(canvasHeight));
+        std::vector<unsigned char> pixels(static_cast<size_t>(readWidth) * readHeight * 4);
+        glFinish();
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, readWidth, readHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFramebuffer));
+        glViewport(previousViewport[0], previousViewport[1], previousViewport[2],
+                   previousViewport[3]);
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(1, &texture);
+
+        int outWidth = request.destWidth > 0 ? request.destWidth : readWidth;
+        int outHeight = request.destHeight > 0 ? request.destHeight : readHeight;
+        outWidth = std::max(1, std::min(outWidth, 4096));
+        outHeight = std::max(1, std::min(outHeight, 4096));
+        std::vector<unsigned char> rgba(static_cast<size_t>(outWidth) * outHeight * 4);
+        for (int y = 0; y < outHeight; ++y) {
+            const int srcY = readHeight - 1 - (y * readHeight / outHeight);
+            for (int x = 0; x < outWidth; ++x) {
+                const int srcX = x * readWidth / outWidth;
+                const size_t src = (static_cast<size_t>(srcY) * readWidth + srcX) * 4;
+                const size_t dst = (static_cast<size_t>(y) * outWidth + x) * 4;
+                rgba[dst] = pixels[src];
+                rgba[dst + 1] = pixels[src + 1];
+                rgba[dst + 2] = pixels[src + 2];
+                rgba[dst + 3] = pixels[src + 3];
+            }
+        }
+        const std::string dir = cacheDir();
+        if (dir.empty()) {
+            if (request.done) request.done(false, "no cache dir");
+            return;
+        }
+        const std::string path =
+            dir + "/canvas_" +
+            std::to_string(static_cast<unsigned long long>(
+                std::hash<std::string>{}(request.canvasId +
+                                         std::to_string(steadyMilliseconds())))) +
+            ".png";
+        const int written =
+            stbi_write_png(path.c_str(), outWidth, outHeight, 4, rgba.data(), outWidth * 4);
+        if (request.done) {
+            if (written) request.done(true, path);
+            else request.done(false, "cannot write png");
+        }
+        invalidate();
+        return;
+    }
+
     RenderNode* node = findNodeById(*current->root, request.canvasId);
     if (!node || node->tag != "canvas") {
         if (request.done) request.done(false, "canvas not found");
@@ -4874,6 +4982,125 @@ void MiniappView::flushCanvasExports(float width, float height) {
         if (written) request.done(true, path);
         else request.done(false, "cannot write png");
     }
+}
+
+void MiniappView::clearAnimations(const std::string& id) {
+    postUi([this, id]() {
+        if (!current || !current->root) return;
+        std::function<void(RenderNode&)> walk = [&](RenderNode& node) {
+            if (id.empty() || node.id == id) {
+                node.animationText.clear();
+                node.animationStart = -1.0;
+            }
+            for (auto& child : node.children) {
+                if (child) walk(*child);
+            }
+        };
+        walk(*current->root);
+        current->dirty = true;
+        invalidate();
+    });
+}
+
+void MiniappView::setPageBackground(const std::string& color) {
+    postUi([this, color]() {
+        if (!current) return;
+        current->background = color;
+        current->dirty = true;
+        invalidate();
+    });
+}
+
+JsonValue MiniappView::accountInfo() {
+    JsonValue info = JsonValue::object();
+    const std::string digest =
+        std::to_string(static_cast<unsigned long long>(
+            std::hash<std::string>{}(packagePathOverride)));
+    info.setMember("appId", JsonValue::string("nx" + digest.substr(0, 10)));
+    info.setMember("envVersion", JsonValue::string("release"));
+    info.setMember("version", JsonValue::string("1.0.0"));
+    return info;
+}
+
+std::string MiniappView::renderPdfPage(const std::string& path, int pageIndex, int maxWidth,
+                                       const std::string& baseDir) {
+#ifdef NXMINIAPP_WITH_MUPDF
+    const std::string resolved = resolveLocalPath(path, baseDir);
+    if (resolved.empty()) return {};
+    std::string dir = cacheDir();
+    if (dir.empty()) return {};
+    const std::string output =
+        dir + "/pdf_" +
+        std::to_string(static_cast<unsigned long long>(std::hash<std::string>{}(resolved)) &
+                       0xffffffULL) +
+        "_" + std::to_string(pageIndex) + ".png";
+
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    if (!ctx) return {};
+    fz_register_document_handlers(ctx);
+    bool ok = false;
+    fz_try(ctx) {
+        fz_document* doc = fz_open_document(ctx, resolved.c_str());
+        if (doc) {
+            const int count = fz_count_pages(ctx, doc);
+            if (pageIndex >= 0 && pageIndex < count) {
+                fz_page* page = fz_load_page(ctx, doc, pageIndex);
+                if (page) {
+                    fz_rect bounds = fz_bound_page(ctx, page);
+                    const float pageWidth = bounds.x1 - bounds.x0;
+                    float zoom = 1.0f;
+                    if (maxWidth > 0 && pageWidth > 0.0f) {
+                        zoom = static_cast<float>(maxWidth) / pageWidth;
+                        zoom = std::max(0.1f, std::min(zoom, 4.0f));
+                    }
+                    fz_matrix matrix = fz_scale(zoom, zoom);
+                    fz_pixmap* pixmap =
+                        fz_new_pixmap_from_page(ctx, page, matrix, fz_device_rgb(ctx), 0);
+                    if (pixmap) {
+                        fz_save_pixmap_as_png(ctx, pixmap, output.c_str());
+                        fz_drop_pixmap(ctx, pixmap);
+                        ok = true;
+                    }
+                    fz_drop_page(ctx, page);
+                }
+            }
+            fz_drop_document(ctx, doc);
+        }
+    }
+    fz_catch(ctx) { ok = false; }
+    fz_drop_context(ctx);
+    return ok ? output : std::string();
+#else
+    (void)path;
+    (void)pageIndex;
+    (void)maxWidth;
+    (void)baseDir;
+    return {};
+#endif
+}
+
+int MiniappView::pdfPageCount(const std::string& path) {
+#ifdef NXMINIAPP_WITH_MUPDF
+    const std::string resolved = resolveLocalPath(path, current ? current->dir : packageDir);
+    if (resolved.empty()) return -1;
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    if (!ctx) return -1;
+    fz_register_document_handlers(ctx);
+    int count = -1;
+    fz_try(ctx) {
+        fz_document* doc = fz_open_document(ctx, resolved.c_str());
+        if (doc) {
+            count = fz_count_pages(ctx, doc);
+            fz_drop_document(ctx, doc);
+        }
+    }
+    fz_catch(ctx) { count = -1; }
+    fz_drop_context(ctx);
+    return count;
+#else
+    (void)path;
+    return -1;
+#endif
 }
 
 nxkit::AudioPlayer* MiniappView::ensureAudioPlayer() {
