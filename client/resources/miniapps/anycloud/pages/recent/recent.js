@@ -20,7 +20,6 @@ Page({
   onShow() {
     var app = getApp();
     this._switching = false;
-    this._shownAt = Date.now();
     var pending = app.read('ac.pendingMode', '');
     if (pending) {
       app.write('ac.pendingMode', '');
@@ -229,8 +228,6 @@ Page({
     var tab = ds.tab || '';
     var cur = this.data.mode === 'fav' ? 'fav' : 'recent';
     if (!tab || this._switching || tab === cur) return;
-    // 页面刚加载时的初始焦点不算用户操作
-    if (this._shownAt && Date.now() - this._shownAt < 300) return;
     this._switching = true;
     if (tab === 'recent') {
       this.setData({ mode: 'recent' });

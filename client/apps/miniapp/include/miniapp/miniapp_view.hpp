@@ -430,8 +430,6 @@ private:
 
     std::vector<RenderNode*> focusNodes;
     std::string focusPath;
-    // 切栏目（switchTab）重新加载页面时保留焦点路径，避免焦点跳回第一个节点。
-    bool preserveFocusOnLoad = false;
 
     // 触摸状态：按下目标、长按计时、tap 抑制。
     std::string touchTargetPath;

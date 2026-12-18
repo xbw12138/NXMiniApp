@@ -1152,9 +1152,11 @@ bool MiniappView::openPage(const std::string& url, bool push) {
     current->dirty = true;
     layoutWidth = -1.0f;
     layoutHeight = -1.0f;
-    const bool keepFocus = preserveFocusOnLoad;
-    preserveFocusOnLoad = false;
-    if (!keepFocus) focusPath.clear();
+    // 焦点交给页面自己决定：栏目页会在「当前标签」上声明 autofocus，
+    // 页面重载后焦点正好落在高亮那个标签上，选中框和标签选中态永远一致。
+    // 之前试过保留上一个页面的焦点路径，但 L/R 切栏目时索引会错位
+    // （例如从「我的」按 L 到「传输」，焦点却停在「我的」）。
+    focusPath.clear();
     focusInitialized = false;
     focusNodes.clear();
     lastAutoFocusPath.clear();
@@ -6795,9 +6797,6 @@ bool MiniappView::performReLaunch(const std::string& url) {
         pages.pop_back();
     }
     current = nullptr;
-    // switchTab 复用 reLaunch：各栏目页顶栏结构一致，保留焦点路径，
-    // 焦点才会停在同一个标签上，而不是跳回第一个标签再触发切页。
-    preserveFocusOnLoad = true;
     return openPage(url, false);
 }
 

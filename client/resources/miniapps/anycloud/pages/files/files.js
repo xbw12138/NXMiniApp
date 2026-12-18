@@ -53,7 +53,6 @@ Page({
   onShow() {
     // 从设置页改完数据源（或刚扫码登录）回来时，源可能已经变了
     this._switching = false;
-    this._shownAt = Date.now();
     this.renderSources();
     var app = getApp();
     var defId = app.defaultSourceId();
@@ -478,8 +477,6 @@ Page({
     var ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
     var tab = ds.tab || '';
     if (!tab || this._switching || tab === 'files') return;
-    // 页面刚加载时的初始焦点不算用户操作，避免来回抖
-    if (this._shownAt && Date.now() - this._shownAt < 300) return;
     this._switching = true;
     getApp().openTab(tab);
   },

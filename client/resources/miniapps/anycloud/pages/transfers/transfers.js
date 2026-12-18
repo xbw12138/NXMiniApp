@@ -34,7 +34,6 @@ Page({
 
   onShow() {
     this._switching = false;
-    this._shownAt = Date.now();
     this.refresh();
     this.pump();
   },
@@ -289,7 +288,6 @@ Page({
     var ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
     var tab = ds.tab || '';
     if (!tab || this._switching || tab === 'transfers') return;
-    if (this._shownAt && Date.now() - this._shownAt < 300) return;
     this._switching = true;
     getApp().openTab(tab);
   },
