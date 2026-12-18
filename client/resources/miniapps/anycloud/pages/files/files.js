@@ -373,6 +373,8 @@ Page({
   },
 
   goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },
+  // 当前页自己的标签也要能接收焦点，避免从内容按上时跳到隔壁标签
+  onTabSelf() {},
   goTransfers() { wx.switchTab({ url: '/pages/transfers/transfers' }); },
   goSettings() { wx.switchTab({ url: '/pages/settings/settings' }); },
   goSearch() {

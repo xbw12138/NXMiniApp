@@ -4,7 +4,7 @@
     <view class="tab-item" data-tab="files" bindfocus="onTabFocus" bindtap="goFiles"><text class="tab-text">文件</text></view>
     <view class="tab-item" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites"><text class="tab-text">收藏</text></view>
     <view class="tab-item" data-tab="transfers" bindfocus="onTabFocus" bindtap="goTransfers"><text class="tab-text">下载</text></view>
-    <view class="tab-item tab-on" data-tab="settings" bindfocus="onTabFocus"><text class="tab-text tab-on-text">我的</text></view>
+    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="settings" bindfocus="onTabFocus"><text class="tab-text tab-on-text">我的</text></view>
     <view class="tab-fill"></view>
     <view class="provider"><text class="provider-text">{{stats}}</text></view>
   </view>

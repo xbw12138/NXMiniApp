@@ -166,6 +166,8 @@ Page({
   },
 
   goRecent() { wx.switchTab({ url: '/pages/recent/recent' }); },
+  // 当前页自己的标签也要能接收焦点，避免从内容按上时跳到隔壁标签
+  onTabSelf() {},
   goFiles() { wx.switchTab({ url: '/pages/files/files' }); },
   goFavorites() {
     getApp().write('ac.pendingMode', 'fav');

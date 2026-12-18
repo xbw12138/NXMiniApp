@@ -3,7 +3,7 @@
     <view class="tab-item" data-tab="recent" bindfocus="onTabFocus" bindtap="goRecent"><text class="tab-text">最近</text></view>
     <view class="tab-item" data-tab="files" bindfocus="onTabFocus" bindtap="goFiles"><text class="tab-text">文件</text></view>
     <view class="tab-item" data-tab="fav" bindfocus="onTabFocus" bindtap="goFavorites"><text class="tab-text">收藏</text></view>
-    <view class="tab-item tab-on" data-tab="transfers" bindfocus="onTabFocus"><text class="tab-text tab-on-text">下载</text></view>
+    <view class="tab-item tab-on" bindtap="onTabSelf" data-tab="transfers" bindfocus="onTabFocus"><text class="tab-text tab-on-text">下载</text></view>
     <view class="tab-item" data-tab="settings" bindfocus="onTabFocus" bindtap="goSettings"><text class="tab-text">我的</text></view>
     <view class="tab-fill"></view>
     <view class="provider"><text class="provider-text">{{dir}}</text></view>
