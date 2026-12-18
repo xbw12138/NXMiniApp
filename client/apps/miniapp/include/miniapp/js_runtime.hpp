@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -192,6 +193,10 @@ public:
     /// PDF 页数；无法打开时返回 -1。
     virtual int pdfPageCount(const std::string& /*path*/) { return -1; }
 
+    /// wx.nx.debug：隐藏调试面板。
+    virtual void toggleDebugPanel() {}
+    virtual void setDebugPanelVisible(bool /*visible*/) {}
+
     /// 音频实例当前状态；宿主不支持时返回空对象。
     virtual JsonValue audioState(const std::string& id) { return JsonValue::object(); }
 
@@ -296,6 +301,19 @@ public:
     void dispatchAppEvent(bool show);
     /// 窗口尺寸变化：派发 wx.onWindowResize。
     void dispatchWindowResize(double width, double height);
+
+    /// 调试面板用的一条记录。
+    struct DebugEntry {
+        double time = 0.0;
+        int level = 0;  // 0 log / 1 warn / 2 error
+        int kind = 0;   // 0 console / 1 exception / 2 network / 3 system
+        std::string text;
+    };
+    /// 记录一条调试日志（环形缓冲，最多保留 600 条）。
+    void appendDebugLog(int level, int kind, const std::string& text);
+    /// 取最近 maxEntries 条，按时间从旧到新。
+    std::vector<DebugEntry> debugEntries(int maxEntries) const;
+    void clearDebugLogs();
     bool hasHandler(const std::string& name) const;
     /// 记录 JSON 结构错误（供文件系统等复用）。
     static JsonValue parseJsonSafe(const std::string& text);
@@ -584,6 +602,8 @@ private:
     std::vector<JSValue> appHideCallbacks;
     std::vector<JSValue> windowResizeCallbacks;
     std::vector<JSValue> themeCallbacks;
+    mutable std::mutex debugMutex;
+    std::deque<DebugEntry> debugRing;
     std::vector<JSValue> accelCallbacks;
     std::vector<JSValue> gyroCallbacks;
     std::vector<JSValue> captureCallbacks;

@@ -122,6 +122,8 @@ public:
     std::string renderPdfPage(const std::string& path, int pageIndex, int maxWidth,
                               const std::string& baseDir) override;
     int pdfPageCount(const std::string& path) override;
+    void toggleDebugPanel() override;
+    void setDebugPanelVisible(bool visible) override;
     JsonValue pageStack() override;
     std::string userDataDir() override;
     void showActionSheet(const std::string& title,
@@ -456,6 +458,14 @@ private:
     int pageScrollDuration = 0;
     std::vector<CanvasExportRequest> canvasExports;
     void flushCanvasExports(NVGcontext* vg, float width, float height);
+
+    // ---- 调试面板 ----
+    bool debugVisible = false;
+    int debugTab = 0;      // 0 JS 日志 / 1 网络 / 2 容器 / 3 状态
+    int debugScroll = 0;   // 距离最新一条的偏移
+    double debugLastLeft = 0.0;
+    double debugLastRight = 0.0;
+    void drawDebugPanel(NVGcontext* vg, float width, float height);
     // 上一次生效的 autofocus 节点路径，用于弹窗出现时只抢一次焦点。
     std::string lastAutoFocusPath;
     // 弹窗打开前的焦点路径，关闭弹窗后还原。

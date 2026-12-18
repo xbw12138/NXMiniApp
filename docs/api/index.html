@@ -519,6 +519,29 @@ Page({
       </tbody>
     </table>
 
+    <h2 id="debug">调试面板</h2>
+    <p>
+      真机上排查问题用隐藏面板：同时按 <kbd>LB</kbd> + <kbd>RB</kbd>（400ms 内）打开或关闭。
+      面板内 <kbd>Y</kbd> 切页、<kbd>X</kbd> 清空、<kbd>↑</kbd>/<kbd>↓</kbd> 滚动、<kbd>B</kbd> 关闭。
+    </p>
+    <table>
+      <thead><tr><th>页签</th><th>内容</th></tr></thead>
+      <tbody>
+        <tr><td>JS 日志</td><td><code>console.log</code> / <code>info</code> / <code>warn</code> / <code>error</code> 与未捕获异常，保留最近 600 条</td></tr>
+        <tr><td>网络</td><td>每次 <code>wx.request</code> 的方法、URL、状态码、响应字节数、错误原因</td></tr>
+        <tr><td>容器</td><td>小程序包路径、页面栈、<code>wx.nx.debug.log()</code> 写入的自定义记录</td></tr>
+        <tr><td>状态</td><td>data 版本、待执行定时器、日志条数与错误数、缓存目录</td></tr>
+      </tbody>
+    </table>
+<pre><code>wx.nx.debug.toggle();            // 等同 LB+RB
+wx.nx.debug.show();              // 直接打开
+wx.nx.debug.log('播放地址', url);  // 写一条容器日志
+wx.nx.debug.clear();</code></pre>
+    <p>
+      容器层日志（页面加载、网络失败等）仍写入设备日志：Switch 上可用
+      <code>nxlink</code> 查看，或直接读 SD 卡上的日志文件。
+    </p>
+
     <h2 id="compat">兼容占位与限制</h2>
     <p>以下接口存在但不会产生效果，用于让微信代码平滑运行：</p>
     <p>

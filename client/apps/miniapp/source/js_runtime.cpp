@@ -1213,13 +1213,24 @@ struct RuntimeBridge {
         return JS_UNDEFINED;
     }
 
-    static JSValue jsConsole(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    static JSValue jsConsole(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                             int, JSValue* data) {
         std::string text;
         for (int i = 0; i < argc; ++i) {
             if (i) text += " ";
             text += toStd(ctx, argv[i]);
         }
-        brls::Logger::info("miniapp console: {}", text);
+        const int level =
+            (data && JS_IsNumber(data[0])) ? static_cast<int>(numberArg(ctx, data[0], 0.0)) : 0;
+        if (level >= 2) {
+            brls::Logger::error("miniapp console: {}", text);
+        } else if (level == 1) {
+            brls::Logger::warning("miniapp console: {}", text);
+        } else {
+            brls::Logger::info("miniapp console: {}", text);
+        }
+        JsRuntime* runtime = self(ctx);
+        if (runtime) runtime->appendDebugLog(level, 0, text);
         return JS_UNDEFINED;
     }
 
@@ -1947,13 +1958,21 @@ struct RuntimeBridge {
 
         runtime->host->httpRequest(
             method, url, headers, body, timeoutMs,
-            [runtime, weak, rtWeak, requestId, responseType](
+            [runtime, weak, rtWeak, requestId, responseType, method, url](
                 bool transportOk, int status, const std::string& responseBody,
                 const std::map<std::string, std::string>& responseHeaders,
                 const std::map<std::string, std::string>& responseCookies,
                 const std::string& responseError) {
                 auto rt = rtWeak.lock();
                 if (!rt) return;
+                // 调试面板的网络页需要看到每次请求的结果。
+                if (rt->host) {
+                    std::string line = method + " " + url + " -> " +
+                                       (transportOk ? std::to_string(status) : std::string("ERR")) +
+                                       " " + std::to_string(responseBody.size()) + "B";
+                    if (!responseError.empty()) line += " " + responseError;
+                    rt->appendDebugLog(transportOk && status > 0 && status < 400 ? 0 : 2, 2, line);
+                }
                 rt->postToScript([runtime, weak, requestId, transportOk,
                             status, responseBody, responseHeaders, responseCookies,
                             responseError, responseType]() {
@@ -3068,6 +3087,30 @@ struct RuntimeBridge {
             std::map<std::string, std::string> headers;
             parseHeaderObject(ctx, argc > 1 ? argv[1] : JS_UNDEFINED, headers);
             return JS_NewString(ctx, proxy.proxyUrl(target, headers).c_str());
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue wxDebugCall(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                               int, JSValue* data) {
+        JsRuntime* runtime = self(ctx);
+        if (!runtime || !runtime->host) return JS_UNDEFINED;
+        const std::string op = toStd(ctx, data[0]);
+        if (op == "toggle") {
+            runtime->host->toggleDebugPanel();
+        } else if (op == "show") {
+            runtime->host->setDebugPanelVisible(true);
+        } else if (op == "hide") {
+            runtime->host->setDebugPanelVisible(false);
+        } else if (op == "clear") {
+            runtime->clearDebugLogs();
+        } else if (op == "log") {
+            std::string text;
+            for (int i = 1; i < argc; ++i) {
+                if (i > 1) text += " ";
+                text += toStd(ctx, argv[i]);
+            }
+            runtime->appendDebugLog(0, 3, text);
         }
         return JS_UNDEFINED;
     }
@@ -5730,6 +5773,34 @@ void JsRuntime::dispatchAppEvent(bool show) {
     JS_FreeValue(context, options);
 }
 
+void JsRuntime::appendDebugLog(int level, int kind, const std::string& text) {
+    std::lock_guard<std::mutex> lock(debugMutex);
+    DebugEntry entry;
+    entry.time = nowMilliseconds();
+    entry.level = level;
+    entry.kind = kind;
+    entry.text = text;
+    debugRing.push_back(std::move(entry));
+    while (debugRing.size() > 600) debugRing.pop_front();
+}
+
+std::vector<JsRuntime::DebugEntry> JsRuntime::debugEntries(int maxEntries) const {
+    std::lock_guard<std::mutex> lock(debugMutex);
+    std::vector<DebugEntry> result;
+    const int count = std::min<int>(maxEntries, static_cast<int>(debugRing.size()));
+    result.reserve(static_cast<size_t>(count));
+    const size_t begin = debugRing.size() - static_cast<size_t>(count);
+    for (size_t i = begin; i < debugRing.size(); ++i) {
+        result.push_back(debugRing[i]);
+    }
+    return result;
+}
+
+void JsRuntime::clearDebugLogs() {
+    std::lock_guard<std::mutex> lock(debugMutex);
+    debugRing.clear();
+}
+
 JsonValue JsRuntime::parseJsonSafe(const std::string& text) {
     std::string error;
     return parseJson(text, &error);
@@ -5900,14 +5971,22 @@ void JsRuntime::installGlobals() {
                                       "__nx_query_selector", 3));
 
     JSValue console = JS_NewObject(context);
-    JS_SetPropertyStr(context, console, "log",
-                      JS_NewCFunction(context, RuntimeBridge::jsConsole, "log", 1));
-    JS_SetPropertyStr(context, console, "info",
-                      JS_NewCFunction(context, RuntimeBridge::jsConsole, "info", 1));
-    JS_SetPropertyStr(context, console, "warn",
-                      JS_NewCFunction(context, RuntimeBridge::jsConsole, "warn", 1));
-    JS_SetPropertyStr(context, console, "error",
-                      JS_NewCFunction(context, RuntimeBridge::jsConsole, "error", 1));
+    {
+        struct ConsoleEntry {
+            const char* name;
+            int level;
+        };
+        static const ConsoleEntry kConsoleEntries[] = {
+            {"log", 0}, {"info", 0}, {"warn", 1}, {"error", 2},
+        };
+        for (const auto& entry : kConsoleEntries) {
+            JSValue consoleData[1] = {JS_NewInt32(context, entry.level)};
+            JS_SetPropertyStr(
+                context, console, entry.name,
+                JS_NewCFunctionData(context, RuntimeBridge::jsConsole, 1, 0, 1, consoleData));
+            JS_FreeValue(context, consoleData[0]);
+        }
+    }
     JS_SetPropertyStr(context, global, "console", console);
 
     JS_FreeValue(context, global);
@@ -6275,6 +6354,20 @@ void JsRuntime::installWx() {
         }
     }
     JS_SetPropertyStr(context, nxNamespace, "proxy", proxyNamespace);
+
+    // wx.nx.debug：打开隐藏调试面板（LB+RB 也能开），手动写日志。
+    JSValue debugNamespace = JS_NewObject(context);
+    {
+        static const char* kDebugOps[] = {"toggle", "show", "hide", "clear", "log"};
+        for (const char* op : kDebugOps) {
+            JSValue entryData[1] = {JS_NewString(context, op)};
+            JS_SetPropertyStr(
+                context, debugNamespace, op,
+                JS_NewCFunctionData(context, RuntimeBridge::wxDebugCall, 2, 0, 1, entryData));
+            JS_FreeValue(context, entryData[0]);
+        }
+    }
+    JS_SetPropertyStr(context, nxNamespace, "debug", debugNamespace);
 
     JS_SetPropertyStr(context, wx, "nx", nxNamespace);
 

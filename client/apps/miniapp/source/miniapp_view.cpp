@@ -674,6 +674,11 @@ MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
     this->registerAction("确认", brls::BUTTON_A, action);
 
     this->registerAction("返回", brls::BUTTON_B, [this](brls::View*) {
+        if (debugVisible) {
+            debugVisible = false;
+            this->invalidate();
+            return true;
+        }
         if (this->preview.active) {
             this->preview = ImagePreviewState{};
             this->invalidate();
@@ -723,11 +728,21 @@ MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
     // 页面内没有可移动目标时也要吞掉按键：焦点一旦逃出去就会落到容器原生控件
     // （如右上角浮层按钮），摇杆推到底会莫名选中它们。
     auto up = [this](brls::View*) {
+        if (debugVisible) {
+            ++debugScroll;
+            this->invalidate();
+            return true;
+        }
         if (this->dispatchKeyToPage("up")) return true;
         this->handleDirection(brls::FocusDirection::UP);
         return true;
     };
     auto down = [this](brls::View*) {
+        if (debugVisible) {
+            debugScroll = std::max(0, debugScroll - 1);
+            this->invalidate();
+            return true;
+        }
         if (this->dispatchKeyToPage("down")) return true;
         this->handleDirection(brls::FocusDirection::DOWN);
         return true;
@@ -777,9 +792,47 @@ MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
     this->registerAction("右", brls::BUTTON_RIGHT, right);
     this->registerAction("右", brls::BUTTON_NAV_RIGHT, navRight);
 
+    // 隐藏调试面板：LB + RB 同时按（400ms 内）打开/关闭。
+    auto debugCombo = [this](bool left) {
+        const double now = steadyMilliseconds();
+        if (left) {
+            debugLastLeft = now;
+        } else {
+            debugLastRight = now;
+        }
+        if (debugLastLeft > 0.0 && debugLastRight > 0.0 &&
+            std::fabs(debugLastLeft - debugLastRight) < 400.0) {
+            debugLastLeft = 0.0;
+            debugLastRight = 0.0;
+            this->toggleDebugPanel();
+            return true;
+        }
+        return false;
+    };
+    this->registerAction("调试", brls::BUTTON_LB, [debugCombo](brls::View*) {
+        return debugCombo(true);
+    });
+    this->registerAction("调试", brls::BUTTON_RB, [debugCombo](brls::View*) {
+        return debugCombo(false);
+    });
+    this->registerAction("清空调试日志", brls::BUTTON_X, [this](brls::View*) {
+        if (!debugVisible) return false;
+        if (current && current->runtime) current->runtime->clearDebugLogs();
+        debugScroll = 0;
+        this->invalidate();
+        return true;
+    });
+
     // 播放器快捷键：Y 切换全屏、LT/RT 前后 1 分钟。
     // 先给页面 onKeyDown，页面显式消费（如直播页用自己的键位）时不再拦截。
     this->registerAction("全屏", brls::BUTTON_Y, [this](brls::View*) {
+        if (debugVisible) {
+            // 面板打开时 Y 切页、X 清空，避免和页面快捷键冲突。
+            debugTab = (debugTab + 1) % 4;
+            debugScroll = 0;
+            this->invalidate();
+            return true;
+        }
         if (this->dispatchKeyToPage("y")) return true;
         return this->handleVideoKey("y");
     });
@@ -2430,6 +2483,7 @@ void MiniappView::draw(NVGcontext* vg, float x, float y, float width, float heig
         if (focused->isInteractive()) drawFocusRing(vg, *focused);
     }
     drawOverlays(vg, width, height);
+    drawDebugPanel(vg, width, height);
     flushCanvasExports(vg, width, height);
     const float brightness = static_cast<float>(screenBrightness());
     if (brightness < 0.999f) {
@@ -5101,6 +5155,140 @@ int MiniappView::pdfPageCount(const std::string& path) {
     (void)path;
     return -1;
 #endif
+}
+
+void MiniappView::toggleDebugPanel() {
+    postUi([this]() {
+        debugVisible = !debugVisible;
+        debugScroll = 0;
+        brls::Logger::info("miniapp debug panel: {}", debugVisible ? "on" : "off");
+        invalidate();
+    });
+}
+
+void MiniappView::setDebugPanelVisible(bool visible) {
+    postUi([this, visible]() {
+        debugVisible = visible;
+        debugScroll = 0;
+        invalidate();
+    });
+}
+
+void MiniappView::drawDebugPanel(NVGcontext* vg, float width, float height) {
+    if (!debugVisible || !current) return;
+    const float panelWidth = width * 0.94f;
+    const float panelHeight = height * 0.9f;
+    const float x = (width - panelWidth) * 0.5f;
+    const float y = (height - panelHeight) * 0.5f;
+
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, panelWidth, panelHeight, 14.0f);
+    nvgFillColor(vg, nvgRGBA(8, 10, 16, 242));
+    nvgFill(vg);
+    nvgStrokeColor(vg, nvgRGBA(96, 168, 255, 210));
+    nvgStrokeWidth(vg, 1.5f);
+    nvgStroke(vg);
+
+    nvgFontFaceId(vg, fontId);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+
+    // 标题栏
+    nvgFontSize(vg, 17.0f);
+    nvgFillColor(vg, nvgRGBA(130, 196, 255, 255));
+    const std::string title = "调试面板   LB+RB 关闭   Y 切页   X 清空   ↑↓ 滚动";
+    nvgText(vg, x + 16.0f, y + 10.0f, title.c_str(), nullptr);
+
+    // tab 行
+    static const char* kTabs[] = {"JS 日志", "网络", "容器", "状态"};
+    float tabX = x + 16.0f;
+    for (int i = 0; i < 4; ++i) {
+        nvgFontSize(vg, 16.0f);
+        nvgFillColor(vg, i == debugTab ? nvgRGBA(255, 214, 110, 255)
+                                       : nvgRGBA(150, 158, 172, 255));
+        nvgText(vg, tabX, y + 38.0f, kTabs[i], nullptr);
+        tabX += nvgTextBounds(vg, 0, 0, kTabs[i], nullptr, nullptr) + 26.0f;
+    }
+
+    // 内容行
+    struct Line {
+        std::string text;
+        int level = 0;
+    };
+    std::vector<Line> lines;
+    if (debugTab == 3) {
+        // 状态页：页面栈与运行时信息
+        auto add = [&lines](const std::string& text, int level = 0) {
+            lines.push_back({text, level});
+        };
+        add("包: " + packagePathOverride);
+        add("页面栈: " + std::to_string(pages.size()));
+        for (const auto& page : pages) {
+            if (!page) continue;
+            add((page.get() == current ? "  > " : "    ") + page->path);
+        }
+        if (current && current->runtime) {
+            add("data 版本: " + std::to_string(current->runtime->dataVersion()));
+            add("待执行定时器: " + std::string(current->runtime->hasPendingTimers() ? "有" : "无"));
+            const auto logs = current->runtime->debugEntries(600);
+            int errors = 0;
+            for (const auto& entry : logs) {
+                if (entry.level >= 2) ++errors;
+            }
+            add("日志 " + std::to_string(logs.size()) + " 条，其中错误 " + std::to_string(errors));
+        }
+        add("缓存目录: " + cacheDir(), 0);
+    } else {
+        const int kind = debugTab == 0 ? 0 : (debugTab == 1 ? 2 : 3);
+        if (current && current->runtime) {
+            const auto entries = current->runtime->debugEntries(600);
+            for (const auto& entry : entries) {
+                if (entry.kind == kind) lines.push_back({entry.text, entry.level});
+            }
+        }
+        if (debugTab == 2) {
+            // 容器页：补充页面栈与包信息，便于排查加载失败。
+            lines.push_back({"---- 容器 ----", 1});
+            lines.push_back({"包: " + packagePathOverride, 0});
+            for (const auto& page : pages) {
+                if (!page) continue;
+                lines.push_back({(page.get() == current ? "  > " : "    ") + page->path, 0});
+            }
+        }
+    }
+
+    const float listTop = y + 66.0f;
+    const float lineHeight = 21.0f;
+    const int visibleLines = static_cast<int>((panelHeight - 82.0f) / lineHeight);
+    const int total = static_cast<int>(lines.size());
+    const int maxScroll = std::max(0, total - visibleLines);
+    debugScroll = std::max(0, std::min(debugScroll, maxScroll));
+    const int begin = std::max(0, total - visibleLines - debugScroll);
+    const int end = std::min(total, begin + visibleLines);
+
+    nvgFontSize(vg, 15.0f);
+    float lineY = listTop;
+    for (int i = begin; i < end; ++i) {
+        const auto& line = lines[i];
+        nvgFillColor(vg, line.level >= 2 ? nvgRGBA(255, 128, 128, 255)
+                                         : (line.level == 1 ? nvgRGBA(255, 210, 120, 255)
+                                                            : nvgRGBA(206, 214, 226, 255)));
+        // 单行截断，避免长 URL 撑出面板。
+        std::string text = line.text;
+        if (text.size() > 110) text = text.substr(0, 110) + "...";
+        nvgText(vg, x + 16.0f, lineY, text.c_str(), nullptr);
+        lineY += lineHeight;
+    }
+    if (total == 0) {
+        nvgFillColor(vg, nvgRGBA(140, 148, 160, 255));
+        nvgText(vg, x + 16.0f, listTop, "（暂无记录）", nullptr);
+    }
+
+    nvgFontSize(vg, 14.0f);
+    nvgFillColor(vg, nvgRGBA(120, 128, 140, 255));
+    const std::string footer = std::to_string(begin + 1) + "-" + std::to_string(end) + " / " +
+                               std::to_string(total) + "   滚动偏移 " +
+                               std::to_string(debugScroll);
+    nvgText(vg, x + 16.0f, y + panelHeight - 24.0f, footer.c_str(), nullptr);
 }
 
 nxkit::AudioPlayer* MiniappView::ensureAudioPlayer() {
