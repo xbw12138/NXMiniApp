@@ -176,6 +176,15 @@ Page({
     try {
       detail = (e && e.detail && (e.detail.errMsg || e.detail.error || e.detail.message)) || '';
     } catch (err) { detail = ''; }
+    // 相册（Applet）模式内存不够，容器会直接拦截播放，这里给出可操作的提示
+    if (detail.indexOf('相册启动模式') >= 0) {
+      this.setData({
+        playing: false,
+        statusText: '',
+        errMsg: '当前是从「相册」启动的，内存不足无法播放视频。请回主界面用图标启动本程序，或按住 R 启动任意游戏后再进入。'
+      });
+      return;
+    }
     getApp().recordError('播放器', this.data.name + ' → ' + (detail || '解码或链接异常'));
     this.setData({
       playing: false,

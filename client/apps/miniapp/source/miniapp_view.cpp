@@ -37,6 +37,20 @@ extern "C" {
 }
 #endif
 
+namespace {
+
+// 从「相册」（Album）启动时是 Applet 模式，可用内存远小于正式应用，
+// 留给 mpv 解码的余量不够，播视频会直接把机器带崩。全局判断一次。
+bool isAppletMode() {
+#ifdef __SWITCH__
+    return appletGetAppletType() != AppletType_Application;
+#else
+    return false;
+#endif
+}
+
+}  // namespace
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -662,6 +676,17 @@ MiniappView::MiniappView(std::string packagePath, std::string appTitleHint)
     this->setFocusable(true);
     // 小程序内部自己画绿色焦点框，隐藏 borealis 默认的蓝色高亮边框（贴着标题栏像进度条）。
     this->setHideHighlight(true);
+
+    // 相册启动时内存受限，播放视频会崩；进来先给一次明确提示。
+    if (isAppletMode()) {
+        brls::sync([]() {
+            auto* dialog = new brls::Dialog(
+                "当前是从「相册」启动的（Applet 模式），可用内存较少，播放视频可能崩溃。\n"
+                "建议回到主界面把本程序添加到桌面后启动，或按住 R 启动任意游戏再进入。");
+            dialog->addButton("知道了", []() {});
+            dialog->open();
+        });
+    }
 
     auto action = [this](brls::View*) {
         if (this->preview.active) {
@@ -4632,6 +4657,18 @@ void MiniappView::startVideo(RenderNode* node, bool forceLoad) {
         return;
     }
 
+    // Applet（相册）模式内存不足以支撑解码，直接给出提示，避免整机崩溃。
+    if (isAppletMode()) {
+        node->videoError = true;
+        node->videoErrorText =
+            "相册启动模式内存不足，无法播放视频\n请回桌面用图标启动，或按住 R 启动任意游戏后进入";
+        node->videoPlaying = false;
+        current->videoPlaying[node->path] = false;
+        current->dirty = true;
+        dispatchVideoEvent(node, node->bindError, "error");
+        return;
+    }
+
     const bool remote =
         node->videoSrc.rfind("http://", 0) == 0 || node->videoSrc.rfind("https://", 0) == 0;
     std::string resolved = remote ? node->videoSrc : resolveLocalPath(node->videoSrc, current->dir);
@@ -7042,6 +7079,8 @@ JsonValue MiniappView::collectSystemInfo() {
     info.setMember("statusBarHeight", JsonValue::number(0.0));
     info.setMember("language", JsonValue::string("zh_CN"));
     info.setMember("version", JsonValue::string("1.1.2"));
+    // 相册启动（Applet 模式）内存不足，小程序可据此提前提示、避免播视频崩溃。
+    info.setMember("appletMode", JsonValue::boolean(isAppletMode()));
     // 页面级按键事件（onKeyDown）能力标记，旧容器没有该字段。
     info.setMember("keyEvents", JsonValue::boolean(true));
 #ifdef __SWITCH__
@@ -7144,6 +7183,7 @@ std::string MiniappView::externalRoot() {
     return home && *home ? std::string(home) : std::string("/");
 #endif
 }
+
 
 void MiniappView::showActionSheet(const std::string& title,
                                   const std::vector<std::string>& items,
