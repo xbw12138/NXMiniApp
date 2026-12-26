@@ -335,14 +335,15 @@ func tvAttr(line, key string) string {
 
 const epgCacheTTL = 30 * time.Minute
 
-// epgGuideSources 按顺序尝试，前一个失败自动换下一个。
-// 首选本机 iptv-api 容器产出的节目单（compose 内网，它已经把订阅源声明的
-// x-tvg-url 合并进去了）；拿不到再退回它上游那份 e.xml。客户端自带 guide 地址
-// 时用 ?url= 传上来，不走这张表。
+// epgGuideSources 按顺序尝试，每个都拉一遍再合并。客户端自带 guide 地址时用
+// ?url= 传上来，不走这张表。
 var epgGuideSources = []string{
-	"http://iptv:8080/epg/epg.xml",
+	// fanmingming 的 e.xml：覆盖最广（央视 18 个 + 卫视 34 个）。
 	"https://gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
 	"https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+	// 本机 iptv-api 容器产出的那份：内网取，眼下只有央视，但 e.erw.cc 一恢复
+	// 或往 config/epg.txt 加源就会变宽，留着当补充与回落。
+	"http://iptv:8080/epg/epg.xml",
 }
 
 type epgProgramme struct {
@@ -424,11 +425,22 @@ func epgSnapshotFor(url string) (*epgSnapshot, error) {
 	return next, nil
 }
 
+// epgKey 频道 id 的规范化键。不同源的写法不一样：容器产出的节目单是 "CCTV-1"
+// （跟 m3u 的 tvg-name 一致），fanmingming 的 e.xml 是 "CCTV1"。去掉横杠两边就
+// 对得上了，客户端也按同样的规则存。
+func epgKey(id string) string {
+	return strings.ReplaceAll(id, "-", "")
+}
+
 func epgFetch(url string) (*epgSnapshot, error) {
 	sources := epgGuideSources
 	if url != "" {
 		sources = []string{url}
 	}
+	// 逐个源都拉一遍再合并，而不是命中一个就走：不同源覆盖的频道不一样，先命中
+	// 就返回会白扔掉其余的。排在前面的源优先。
+	merged := make(map[string]epgProgramme)
+	used := make([]string, 0, len(sources))
 	var lastErr error
 	for _, src := range sources {
 		body, err := tvDownload(src)
@@ -437,20 +449,28 @@ func epgFetch(url string) (*epgSnapshot, error) {
 			continue
 		}
 		programs := epgParseGuide(body)
-		if len(programs) < 5 {
-			lastErr = fmt.Errorf("节目单里的频道太少: %d", len(programs))
-			continue
+		for id, programme := range programs {
+			key := epgKey(id)
+			if _, done := merged[key]; done {
+				continue
+			}
+			merged[key] = programme
 		}
-		return &epgSnapshot{
-			programs:  programs,
-			fetchedAt: time.Now(),
-			source:    src,
-		}, nil
+		if len(programs) > 0 {
+			used = append(used, src)
+		}
 	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("没有可用的节目单")
+	if len(merged) < 5 {
+		if lastErr == nil {
+			lastErr = fmt.Errorf("节目单里的频道太少: %d", len(merged))
+		}
+		return nil, lastErr
 	}
-	return nil, lastErr
+	return &epgSnapshot{
+		programs:  merged,
+		fetchedAt: time.Now(),
+		source:    strings.Join(used, ", "),
+	}, nil
 }
 
 type epgGuideXml struct {
