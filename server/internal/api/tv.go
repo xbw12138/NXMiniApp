@@ -45,9 +45,10 @@ var tvSatelliteOrder = []string{
 }
 
 // tvM3USources 按顺序尝试，前一个失败自动换下一个。
-// 首选本机自建的 iptv-api（docker compose 服务名 iptv），拿不到再退回公开镜像。
+// 首选本机自建的 iptv-api（docker compose 服务名 iptv，容器内 nginx 听 8080），
+// 拿不到再退回公开镜像。
 var tvM3USources = []string{
-	"http://iptv:8000/m3u",
+	"http://iptv:8080/m3u",
 	"https://cdn.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u",
 	"https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u",
 }
@@ -334,9 +335,12 @@ func tvAttr(line, key string) string {
 
 const epgCacheTTL = 30 * time.Minute
 
-// epgGuideSources 按顺序尝试，前一个失败自动换下一个。第一个就是公开 m3u 头部
-// x-tvg-url 指的那份；客户端自带 guide 地址时用 ?url= 传上来，不走这张表。
+// epgGuideSources 按顺序尝试，前一个失败自动换下一个。
+// 首选本机 iptv-api 容器产出的节目单（compose 内网，它已经把订阅源声明的
+// x-tvg-url 合并进去了）；拿不到再退回它上游那份 e.xml。客户端自带 guide 地址
+// 时用 ?url= 传上来，不走这张表。
 var epgGuideSources = []string{
+	"http://iptv:8080/epg/epg.xml",
 	"https://gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
 	"https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
 }
