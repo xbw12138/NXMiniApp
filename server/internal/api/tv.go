@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
@@ -166,8 +167,8 @@ func tvDownload(src string) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	// 公开源正常在 1MB 以内，限制到 8MB 防止异常响应。
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	// 公开源正常在 1MB 以内，节目单 xml 有 7 MB 量级，限制放宽到 16MB。
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
 		return "", err
 	}
@@ -324,4 +325,173 @@ func tvAttr(line, key string) string {
 		return ""
 	}
 	return strings.TrimSpace(rest[:end])
+}
+
+// ---- 节目单（EPG）----
+//
+// 节目单是一份 7 MB 量级的 xml，让 Switch 去下不划算（真机上要十几秒且吃堆）。
+// 服务端抓下来缓存，客户端只拉「每个台现在在播什么」这份几十 KB 的 JSON。
+
+const epgCacheTTL = 30 * time.Minute
+
+// epgGuideSources 按顺序尝试，前一个失败自动换下一个。第一个就是公开 m3u 头部
+// x-tvg-url 指的那份；客户端自带 guide 地址时用 ?url= 传上来，不走这张表。
+var epgGuideSources = []string{
+	"https://gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+	"https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+}
+
+type epgProgramme struct {
+	Title string `json:"title"`
+	Start int64  `json:"start"`
+	Stop  int64  `json:"stop"`
+}
+
+type epgSnapshot struct {
+	programs  map[string]epgProgramme
+	fetchedAt time.Time
+	source    string
+}
+
+// epgCache 按 guide 地址分开缓存，同一个地址只有一个请求在抓。
+var epgCache struct {
+	sync.Mutex
+	snap     map[string]*epgSnapshot
+	inflight map[string]bool
+}
+
+// TVEpg 返回每个频道当前在播的节目。频道键就是 m3u 的 tvg-name（"CCTV1"），
+// 客户端拿它跟自己的 tvg-name 对。
+func (e *Env) TVEpg(c *gin.Context) {
+	snap, err := epgSnapshotFor(strings.TrimSpace(c.Query("url")))
+	if err != nil {
+		Abort(c, http.StatusServiceUnavailable, "节目单暂时不可用")
+		return
+	}
+	programs := gin.H{}
+	for id, programme := range snap.programs {
+		programs[id] = programme
+	}
+	c.Header("Cache-Control", "public, max-age=120")
+	c.JSON(http.StatusOK, gin.H{
+		"updated_at": snap.fetchedAt.Unix(),
+		"source":     snap.source,
+		"programs":   programs,
+	})
+}
+
+func epgSnapshotFor(url string) (*epgSnapshot, error) {
+	epgCache.Lock()
+	if epgCache.snap == nil {
+		epgCache.snap = map[string]*epgSnapshot{}
+		epgCache.inflight = map[string]bool{}
+	}
+	snap := epgCache.snap[url]
+	if snap != nil {
+		fresh := time.Since(snap.fetchedAt) < epgCacheTTL
+		if !fresh && !epgCache.inflight[url] {
+			epgCache.inflight[url] = true
+			go func() {
+				defer func() {
+					epgCache.Lock()
+					epgCache.inflight[url] = false
+					epgCache.Unlock()
+				}()
+				if next, err := epgFetch(url); err == nil {
+					epgCache.Lock()
+					epgCache.snap[url] = next
+					epgCache.Unlock()
+				}
+			}()
+		}
+		epgCache.Unlock()
+		return snap, nil
+	}
+	epgCache.Unlock()
+
+	// 冷启动：同步抓一次。在服务端 7 MB 几秒就完事，比让客户端等划算。
+	next, err := epgFetch(url)
+	if err != nil {
+		return nil, err
+	}
+	epgCache.Lock()
+	epgCache.snap[url] = next
+	epgCache.Unlock()
+	return next, nil
+}
+
+func epgFetch(url string) (*epgSnapshot, error) {
+	sources := epgGuideSources
+	if url != "" {
+		sources = []string{url}
+	}
+	var lastErr error
+	for _, src := range sources {
+		body, err := tvDownload(src)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		programs := epgParseGuide(body)
+		if len(programs) < 5 {
+			lastErr = fmt.Errorf("节目单里的频道太少: %d", len(programs))
+			continue
+		}
+		return &epgSnapshot{
+			programs:  programs,
+			fetchedAt: time.Now(),
+			source:    src,
+		}, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("没有可用的节目单")
+	}
+	return nil, lastErr
+}
+
+type epgGuideXml struct {
+	Programmes []struct {
+		Channel string `xml:"channel,attr"`
+		Start   string `xml:"start,attr"`
+		Stop    string `xml:"stop,attr"`
+		Title   string `xml:"title"`
+	} `xml:"programme"`
+}
+
+// epgParseGuide 挑出每个频道「正在播」的那一条。xml 里每个频道的节目是按时间排的，
+// 所以 start <= now < stop 的就是当前节目；一条都没命中（正好跨过节目交界）这个台
+// 就不出现在结果里，客户端自己回落到线路数。
+func epgParseGuide(body string) map[string]epgProgramme {
+	var doc epgGuideXml
+	if err := xml.Unmarshal([]byte(body), &doc); err != nil {
+		return nil
+	}
+	now := time.Now()
+	out := make(map[string]epgProgramme, 64)
+	for _, item := range doc.Programmes {
+		if item.Channel == "" || item.Title == "" {
+			continue
+		}
+		if _, done := out[item.Channel]; done {
+			continue
+		}
+		start, err := time.Parse("20060102150405 -0700", item.Start)
+		if err != nil || now.Before(start) {
+			continue
+		}
+		stop, stopErr := time.Parse("20060102150405 -0700", item.Stop)
+		if stopErr != nil {
+			// 缺 stop 就当一小时后结束：有节目名总比空着好。
+			stop = start.Add(time.Hour)
+		}
+		if !now.Before(stop) {
+			continue
+		}
+		out[item.Channel] = epgProgramme{
+			Title: item.Title,
+			Start: start.Unix(),
+			Stop:  stop.Unix(),
+		}
+	}
+	return out
 }

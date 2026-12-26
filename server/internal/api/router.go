@@ -84,6 +84,9 @@ func NewRouter(cfg config.Config, db *gorm.DB) (*gin.Engine, *Env) {
 	v1.GET("/miniapp-home", e.MiniAppHome)
 	// 有线电视小程序的直播源（服务端抓取 + 缓存，客户端后台静默刷新）。
 	v1.GET("/tv/channels", e.TVChannels)
+	// 节目单：7 MB 的 xml 由服务端抓 + 缓存，客户端只拉「每台现在在播什么」。
+	// ?url= 给自带 x-tvg-url 的播放列表指定自己的 guide 地址。
+	v1.GET("/tv/epg", e.TVEpg)
 	v1.GET("/content/:id", e.ContentDetail)
 	v1.POST("/content/:id/open", e.OpenContent)
 	v1.GET("/miniapps/:id", e.MiniAppDetail)

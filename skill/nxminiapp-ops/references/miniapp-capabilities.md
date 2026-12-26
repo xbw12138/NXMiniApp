@@ -150,7 +150,7 @@ Page({
 
 ### 支持的 WXML 标签
 
-`button`, `canvas`, `checkbox`, `checkbox-group`, `form`, `icon`, `image`, `input`, `label`, `navigator`, `progress`, `radio`, `radio-group`, `rich-text`, `scroll-view`, `slider`, `swiper`, `swiper-item`, `switch`, `text`, `textarea`, `video`, `view`
+`button`, `canvas`, `checkbox`, `checkbox-group`, `cover-image`, `cover-view`, `form`, `icon`, `image`, `input`, `label`, `movable-area`, `movable-view`, `navigator`, `progress`, `radio`, `radio-group`, `rich-text`, `scroll-view`, `slider`, `swiper`, `swiper-item`, `switch`, `text`, `textarea`, `video`, `view`
 
 ### 公开 API（/api/v1）
 
@@ -166,6 +166,7 @@ Page({
 | GET | `/api/v1/miniapps` |
 | GET | `/api/v1/miniapp-home` |
 | GET | `/api/v1/tv/channels` |
+| GET | `/api/v1/tv/epg` |
 | GET | `/api/v1/content/:id` |
 | POST | `/api/v1/content/:id/open` |
 | GET | `/api/v1/miniapps/:id` |
@@ -176,5 +177,7 @@ Page({
 | GET | `/api/v1/container/releases` |
 | GET | `/api/v1/container/releases/:id/download` |
 | POST | `/api/v1/device/logs` |
+| POST | `/api/v1/analytics/visit` |
+| GET | `/api/v1/announcement` |
 <!-- END:generated -->
 
