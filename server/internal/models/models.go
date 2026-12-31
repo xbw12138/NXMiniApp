@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 // StoreApp is a Switch NRO application listed in the store.
 // All timestamps are Unix milliseconds.
 type StoreApp struct {
@@ -186,6 +188,17 @@ type Announcement struct {
 }
 
 func (Announcement) TableName() string { return "announcements" }
+
+// ActivationCode 是后台生成的授权码：AnyCloud 的后台下载由它解锁，
+// 一码绑定一台设备。DeviceId 为空表示还没被任何设备用过。
+type ActivationCode struct {
+	Code      string     `gorm:"primaryKey;size:32"`
+	DeviceId  string     `gorm:"size:64;not null;default:''"`
+	CreatedAt time.Time  `gorm:"not null"`
+	BoundAt   *time.Time `gorm:"null"`
+}
+
+func (ActivationCode) TableName() string { return "activation_codes" }
 
 // VisitEvent 是客户端上报的一次使用事件：
 // open 为启动（用于 PV / UV），page 为切换页面（用于页面 PV）。

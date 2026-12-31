@@ -80,6 +80,10 @@ func Register(r *gin.Engine, e *api.Env) {
 	auth.POST("/content/:id/cover", uploadContentCover(e))
 	auth.GET("/home-config", getHomeConfig(e))
 	auth.PUT("/home-config", updateHomeConfig(e))
+	// 授权码：AnyCloud 后台下载的解锁凭证，一码一机。
+	auth.GET("/codes", listCodes(e))
+	auth.POST("/codes", createCodes(e))
+	auth.DELETE("/codes/:code", deleteCode(e))
 
 	docs.RegisterAdmin(auth, e.DB, e.Cfg.DocsDir)
 }

@@ -101,6 +101,8 @@ func NewRouter(cfg config.Config, db *gorm.DB) (*gin.Engine, *Env) {
 	// 客户端使用统计与启动公告。
 	v1.POST("/analytics/visit", e.ReportVisit)
 	v1.GET("/announcement", e.LatestAnnouncement)
+	// 授权码激活：一码一机，解锁 AnyCloud 的后台下载。
+	v1.POST("/activation", e.Activate)
 
 	// 上传者（开发者）自助维护接口：Bearer dev_key 或 HttpOnly Cookie。
 	dev := v1.Group("/dev")

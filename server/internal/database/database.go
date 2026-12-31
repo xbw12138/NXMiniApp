@@ -36,7 +36,8 @@ func Connect(dsn string) (*gorm.DB, error) {
 func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&models.StoreApp{}, &models.Version{}, &models.MiniApp{},
 		&models.MiniAppOpen{}, &models.DocPage{}, &models.ContainerRelease{}, &models.ContentItem{},
-		&models.ContentOpen{}, &models.Setting{}, &models.Announcement{}, &models.VisitEvent{}); err != nil {
+		&models.ContentOpen{}, &models.Setting{}, &models.Announcement{}, &models.VisitEvent{},
+		&models.ActivationCode{}); err != nil {
 		return err
 	}
 	return migrateReviewStatus(db)

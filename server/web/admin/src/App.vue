@@ -27,6 +27,7 @@
       <HomeTab v-else-if="tab === 'home'" />
       <ReleasesTab v-else-if="tab === 'releases'" />
       <AnnouncementsTab v-else-if="tab === 'announcements'" />
+      <CodesTab v-else-if="tab === 'codes'" />
       <LogsTab v-else-if="tab === 'logs'" />
       <DocsTab v-else />
     </main>
@@ -44,6 +45,7 @@ import PendingTab from './components/PendingTab.vue'
 import HomeTab from './components/HomeTab.vue'
 import ReleasesTab from './components/ReleasesTab.vue'
 import AnnouncementsTab from './components/AnnouncementsTab.vue'
+import CodesTab from './components/CodesTab.vue'
 import LogsTab from './components/LogsTab.vue'
 import DocsTab from './components/DocsTab.vue'
 
@@ -55,6 +57,7 @@ const tabs = [
   { key: 'home', label: '首页内容' },
   { key: 'releases', label: '容器版本' },
   { key: 'announcements', label: '公告' },
+  { key: 'codes', label: '授权码' },
   { key: 'logs', label: '设备日志' },
   { key: 'docs', label: '文档' }
 ]
